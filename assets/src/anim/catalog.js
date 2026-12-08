@@ -3,8 +3,6 @@
 
 import {
   CreditedNotice,
-  ValleyTimeNotice,
-  PeakTimeNotice,
   LowBalanceNotice,
   InterruptedNotice,
   ErrorNotice,
@@ -70,25 +68,19 @@ export const EVENTS = {
     notice: new InterruptedNotice(),
   },
 
+  'turn-completed': {
+    videos: [],
+    textOnly: true,
+    priority: 30,
+    queue: false,
+    notice: { build: () => ({ sound: 'coin' }) },
+  },
+
   error: {
     videos: [{ clip: 'Sad_Begin', from: 0.4, to: 1.8 }],
     priority: 70,
     queue: true,
     notice: new ErrorNotice(),
-  },
-
-  valley_time: {
-    videos: ['Happy'],
-    priority: 75,
-    queue: true,
-    notice: new ValleyTimeNotice(),
-  },
-
-  peak_time: {
-    videos: [{ clip: 'Sad_Begin', from: 0.4, to: 1.8 }],
-    priority: 75,
-    queue: true,
-    notice: new PeakTimeNotice(),
   },
 
   interact: {

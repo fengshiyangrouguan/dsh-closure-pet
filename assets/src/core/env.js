@@ -3,7 +3,7 @@
 // 这里只放「无副作用的数据」：路径、取景框、交互阈值、可调参数。
 // 注意 STARTUP_DELAY / STARTUP_GAP 在模块加载时读一次 localStorage（可用控制台覆盖）。
 
-export const PREFIX = '/dsh-closure'
+export const PREFIX = (globalThis.__AGY_CLOSURE_BASE__ || '') + '/dsh-closure'
 export const CANVAS_W = 300
 
 // 取景框：所有动画真实顶点范围的并集（本地测量得到，固定不再变）。
@@ -45,4 +45,5 @@ export const log = function () {
 export const warn = function () {
   try { console.warn.apply(console, ['[closure-pet]'].concat([].slice.call(arguments))) } catch (e) {}
 }
+
 

@@ -1,0 +1,8 @@
+{
+  "name": "agy-closure-pet",
+  "displayName": "Closure Desktop Pet",
+  "version": "1.0.0",
+  "description": "Port of dsh-closure-pet for Antigravity: a transparent-video Closure desktop pet inside the Antigravity window with agent-state animations (idle/think/sad), speech bubbles, voice lines, peak/valley price notices, hardware plate and editable dialogues. Zero agent token cost.",
+  "logo": "assets/logo.png",
+  "suggestedPrompts": []
+}

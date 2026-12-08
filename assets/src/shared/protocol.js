@@ -54,7 +54,7 @@ export const IDLE_CHATTER_MINUTES_DEFAULT = 10
 export const IDLE_CHATTER_CHANCE_DEFAULT = 0.5
 export const DIALOGUE_KEYS = [
   'idle', 'sadIdle', 'thinkIdle',
-  'lowBalance', 'credited', 'peakTime', 'valleyTime',
+  'lowBalance', 'credited',
   'turnInterrupted', 'error', 'toolSuccess', 'turnEnd',
   'interact', 'interactIdle', 'interactSadIdle', 'interactThinkIdle',
 ]

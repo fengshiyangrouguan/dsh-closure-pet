@@ -1,0 +1,12 @@
+{
+  "command": "node",
+  "args": ["server.mjs"],
+  "description": "Closure desktop pet injected into the Antigravity window; reacts to agent run state",
+  "display_name": "Closure Pet",
+  "has_web_ui": true,
+  "restart_policy": "always",
+  "ui_config": {
+    "display_name": "Closure Pet",
+    "views": [{ "entrypoint": "SIDECAR_UI_ENTRYPOINT_AUX_PANE", "path": "/", "title": "Closure Pet" }]
+  }
+}

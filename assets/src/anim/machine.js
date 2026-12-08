@@ -274,7 +274,6 @@ export function createMachine(opts) {
       return fx
     }
     if (event.type === 'STARTUP_DUE') {
-      fire(event.peak ? 'peak_time' : 'valley_time', fx)
       return fx
     }
     if (event.type === 'IDLE_CHATTER_DUE') {

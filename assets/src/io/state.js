@@ -88,12 +88,11 @@ export function createState(deps) {
         // 由 bubble 自己关闭，避免语音还没播完就被这里覆盖。
         if (kind !== 'completed') {
           runtime.fire('turn-interrupted')
+        } else {
+          runtime.fire('turn-completed')
         }
       }
 
-      if (s.periodSeq > prev.periodSeq) {
-        runtime.fire(s.period === 'peak' ? 'peak_time' : 'valley_time')
-      }
     }
 
     if (isBubbleShown()) refreshBubble()

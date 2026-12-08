@@ -29,6 +29,11 @@ function money(n) {
   return '¥' + Number(n).toFixed(2)
 }
 
+function pct(n) {
+  if (!isFinite(Number(n))) return '—'
+  return Math.round(Number(n)) + '%'
+}
+
 function simple(text, sound) {
   return text ? { text: String(text), sound: sound || undefined } : null
 }
@@ -41,24 +46,10 @@ export class CreditedNotice {
       segments: [
         { text: '可露希尔', tier: 'title' },
         { text: text, tier: 'body' },
-        { text: '余额 ' + money(cur.balance && cur.balance.total), tier: 'number' },
+        { text: '额度 ' + pct(cur.balance && cur.balance.total), tier: 'number' },
       ],
       sound: 'coin',
     }
-  }
-}
-
-export class ValleyTimeNotice {
-  build(ctx) {
-    const text = pick(pool(ctx, 'valleyTime', DEFAULT_DIALOGUES.valleyTime), ctx.lastText)
-    return simple(text)
-  }
-}
-
-export class PeakTimeNotice {
-  build(ctx) {
-    const text = pick(pool(ctx, 'peakTime', DEFAULT_DIALOGUES.peakTime), ctx.lastText)
-    return simple(text)
   }
 }
 

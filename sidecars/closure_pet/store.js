@@ -6,8 +6,8 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 
-import { bjDayKey, computePeriod } from './period.js'
-import { SCHEMA_VERSION, SETTINGS_DEFAULTS, normalizeSettings } from '../assets/src/shared/protocol.js'
+import { bjDayKey } from './period.js'
+import { SCHEMA_VERSION, SETTINGS_DEFAULTS, normalizeSettings } from '../../assets/src/shared/protocol.js'
 
 export const LOW_EXIT_RATIO = 1.2 // 退出阈值 = 10 * 1.2，带迟滞防抖
 export const TOPUP_DELTA = 5      // 一次上涨超过 5 元 → 认为充值成功
@@ -18,7 +18,7 @@ export function createStore(opts) {
 
   const runtime = {
     seq: 0,
-    period: computePeriod(),
+    period: null,
     periodChangedAt: 0,
     periodSeq: 0,
     workMode: 'idle',      // idle | thinking | outputting
@@ -265,3 +265,4 @@ export function createStore(opts) {
     pollBalance,
   }
 }
+
