@@ -27,23 +27,72 @@ function resolveProductRoots(env = process.env) {
 
 function createWindowOriginResolver(env = process.env) {
   const roots = resolveProductRoots(env);
-  let cachedOrigin = null;
+  let cachedOrigins = null;
   return () => {
-    if (cachedOrigin) return cachedOrigin;
+    if (cachedOrigins) return cachedOrigins;
     const address = env.ANTIGRAVITY_LS_ADDRESS || '';
     const m = /^(127\.0\.0\.1|localhost):([1-9]\d{0,4})$/.exec(address);
     if (!m) return null;
     for (const root of roots) {
       try {
         const hub = JSON.parse(readFileSync(join(root, 'daemon', `hub_${m[2]}.json`), 'utf8'));
-        if (hub?.httpPort === Number(m[2]) && Number.isInteger(hub.httpsPort) && hub.httpsPort > 0) {
-          cachedOrigin = new URL(`https://127.0.0.1:${hub.httpsPort}`).origin;
-          return cachedOrigin;
+        if (hub?.httpPort === Number(m[2])) {
+          const origins = new Set();
+          if (Number.isInteger(hub.httpsPort) && hub.httpsPort > 0) {
+            origins.add(new URL(`https://127.0.0.1:${hub.httpsPort}`).origin);
+            origins.add(new URL(`https://localhost:${hub.httpsPort}`).origin);
+          }
+          if (Number.isInteger(hub.httpPort) && hub.httpPort > 0) {
+            origins.add(new URL(`http://127.0.0.1:${hub.httpPort}`).origin);
+            origins.add(new URL(`http://localhost:${hub.httpPort}`).origin);
+          }
+          if (origins.size > 0) {
+            cachedOrigins = origins;
+            return cachedOrigins;
+          }
         }
       } catch {}
     }
     return null;
   };
+}
+
+function isLoopbackHost(hostname) {
+  return hostname === '127.0.0.1' || hostname === 'localhost' || hostname === '[::1]';
+}
+
+function isEligibleWorkbenchPage(t, port, expectedOrigins) {
+  if (t?.type !== 'page' || typeof t.id !== 'string' || !t.url || !t.webSocketDebuggerUrl) return false;
+  if (!URL.canParse(t.url) || !URL.canParse(t.webSocketDebuggerUrl)) return false;
+  const u = new URL(t.url);
+  const ws = new URL(t.webSocketDebuggerUrl);
+  if (!isLoopbackHost(ws.hostname) || Number(ws.port) !== port || ws.pathname !== `/devtools/page/${t.id}`) return false;
+
+  const lowUrl = t.url.toLowerCase();
+  const title = String(t.title || '').trim();
+  if (
+    lowUrl.startsWith('devtools://') ||
+    lowUrl.startsWith('data:') ||
+    lowUrl.startsWith('about:') ||
+    lowUrl.startsWith('chrome:') ||
+    lowUrl.startsWith('chrome-extension:') ||
+    lowUrl.startsWith('edge:') ||
+    lowUrl.startsWith('blob:') ||
+    lowUrl.startsWith('plugin:')
+  ) {
+    return false;
+  }
+  if (/^(?:untitled|launchpad)$/i.test(title) || /\/launchpad(?:\.html)?(?:[?#]|$)/i.test(lowUrl)) return false;
+  if (lowUrl.startsWith('vscode-file://') || lowUrl.startsWith('app://')) return true;
+  if (lowUrl.startsWith('file://')) {
+    return /workbench|antigravity/i.test(lowUrl) || /\bantigravity\b/i.test(title);
+  }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
+  if (!isLoopbackHost(u.hostname)) return false;
+  if (/^\/(?:viewer|sandbox|stream|api)(?:\/|$)/i.test(u.pathname || '/')) return false;
+  if (expectedOrigins?.has(u.origin)) return true;
+  if (/\bantigravity\b/i.test(title)) return true;
+  return !expectedOrigins;
 }
 
 
@@ -162,7 +211,7 @@ export function startStageInjector({ getBaseUrl, isEnabled = () => true, getMode
         if (msg.method === 'Runtime.executionContextCreated') {
           const ctx = msg.params?.context;
           if (ctx?.auxData?.isDefault && ctx.auxData.frameId === entry.frameId) {
-            entry.context = ctx.origin === entry.origin ? ctx.uniqueId : null;
+            entry.context = (entry.origin === 'null' || !ctx.origin || ctx.origin === entry.origin) ? ctx.uniqueId : null;
           }
         } else if (
           msg.method === 'Runtime.executionContextsCleared' ||
@@ -213,18 +262,12 @@ export function startStageInjector({ getBaseUrl, isEnabled = () => true, getMode
       });
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const targets = await resp.json();
-      const expectedOrigin = getExpectedOrigin();
-      const wsOrigin = `ws://127.0.0.1:${port}`;
+      const expectedOrigins = getExpectedOrigin();
 
-      const filtered = targets.filter((t) => {
-        if (t?.type !== 'page' || typeof t.id !== 'string' || !t.url || !t.webSocketDebuggerUrl) return false;
-        if (!URL.canParse(t.url) || !URL.canParse(t.webSocketDebuggerUrl)) return false;
-        const u = new URL(t.url);
-        const ws = new URL(t.webSocketDebuggerUrl);
-        if (ws.origin !== wsOrigin || ws.pathname !== `/devtools/page/${t.id}`) return false;
-        if (expectedOrigin) return u.origin === expectedOrigin;
-        return u.hostname === '127.0.0.1' || u.hostname === 'localhost';
-      });
+      let filtered = targets.filter((t) => isEligibleWorkbenchPage(t, port, expectedOrigins));
+      if (filtered.length === 0 && expectedOrigins) {
+        filtered = targets.filter((t) => isEligibleWorkbenchPage(t, port, null));
+      }
 
       const keepIds = new Set(filtered.map((t) => t.id));
       for (const [id, ent] of sockets.entries()) {
