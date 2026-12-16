@@ -138,7 +138,7 @@ export function createLayout(deps) {
 
     var targetX = h === 'left' ? MARGIN : h === 'right' ? window.innerWidth - s.w - MARGIN : pet.pos.x
     var targetY = v === 'top' ? MARGIN : v === 'bottom' ? window.innerHeight - s.h - MARGIN : pet.pos.y
-    var topEasing = settings.plate && settings.platePositionLocked ? 'ease' : 'cubic-bezier(.34,1.56,.64,1)'
+    var topEasing = settings.platePositionLocked && plateClearance?.() ? 'ease' : 'cubic-bezier(.34,1.56,.64,1)'
     host.style.transition = 'left .22s cubic-bezier(.34,1.56,.64,1), top .22s ' + topEasing + ', opacity .35s ease'
     pet.pos = clampPos(targetX, targetY)
     pet.anchor = { h: h, v: v }

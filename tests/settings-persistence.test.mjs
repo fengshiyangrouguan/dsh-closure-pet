@@ -27,6 +27,8 @@ test('宿主配置加载后 saveSettings 提交完整低频配置', () => {
   settings.idleChatterMinutes = 5
   settings.idleChatterChance = 0.4
   settings.plate = true
+  settings.schedulePlate = false
+  settings.pomodoroPlate = true
   settings.platePosition = 'top'
   settings.platePositionLocked = true
   settings.plateMetrics = ['cpuBusiest', 'gpuPower']
@@ -36,6 +38,8 @@ test('宿主配置加载后 saveSettings 提交完整低频配置', () => {
   assert.equal(calls[0].settings.idleChatterMinutes, 5)
   assert.equal(calls[0].settings.idleChatterChance, 0.4)
   assert.equal(calls[0].settings.plate, true)
+  assert.equal(calls[0].settings.schedulePlate, false)
+  assert.equal(calls[0].settings.pomodoroPlate, true)
   assert.equal(calls[0].settings.platePosition, 'top')
   assert.equal(calls[0].settings.platePositionLocked, true)
   assert.deepEqual(calls[0].settings.plateMetrics, ['cpuBusiest', 'gpuPower'])

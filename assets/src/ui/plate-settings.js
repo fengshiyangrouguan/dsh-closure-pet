@@ -1,12 +1,8 @@
 import { normalizePlateMetrics, PLATE_METRIC_GROUPS, PLATE_METRIC_IDS } from '../shared/protocol.js'
 import { buildSegments } from './plate-format.js'
 
-export function createPlateSettings(settings, onChange, readSample, getSample) {
-  let panel
-  let anchor
-  let trigger
+export function createPlateSettings(panel, settings, onChange, readSample, getSample, reposition) {
   let status
-  let done
   const options = new Map()
   const groups = []
 
@@ -20,30 +16,6 @@ export function createPlateSettings(settings, onChange, readSample, getSample) {
   }
 
   function build() {
-    panel = document.createElement('section')
-    panel.id = 'dsh-closure-pet-plate-settings'
-    panel.setAttribute('aria-labelledby', 'dsh-closure-pet-plate-heading')
-    panel.style.cssText = [
-      'position:fixed', 'z-index:2147482004', 'box-sizing:border-box', 'display:none',
-      'width:min(320px,calc(100vw - 16px))', 'max-height:calc(100vh - 16px)', 'overflow-y:auto',
-      'padding:12px', 'border-radius:10px', 'border:1px solid rgba(255,255,255,.16)',
-      'background:#1a1c24', 'color:#e7eaf3', 'font:12px/1.5 ui-sans-serif,system-ui,"Microsoft YaHei",sans-serif',
-      'box-shadow:0 10px 30px rgba(0,0,0,.45)', 'pointer-events:auto',
-    ].join(';')
-    const header = document.createElement('div')
-    header.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px'
-    const title = document.createElement('strong')
-    title.id = 'dsh-closure-pet-plate-heading'
-    title.textContent = '挂牌内容'
-    title.style.fontSize = '14px'
-    done = document.createElement('button')
-    done.type = 'button'
-    done.textContent = '完成'
-    done.style.cssText = 'padding:3px 9px;border-radius:6px;border:1px solid rgba(255,255,255,.18);background:transparent;color:inherit;font:inherit;cursor:pointer'
-    done.addEventListener('click', () => { close(); trigger.focus() })
-    header.appendChild(title)
-    header.appendChild(done)
-    panel.appendChild(header)
     status = document.createElement('p')
     status.style.cssText = 'margin:8px 0 0;color:#b9c1d8'
     status.setAttribute('role', 'status')
@@ -81,35 +53,10 @@ export function createPlateSettings(settings, onChange, readSample, getSample) {
       panel.appendChild(grid)
       groups.push({ heading, grid, metrics })
     }
-    document.body.appendChild(panel)
-  }
-
-  function isOpen() {
-    return panel?.style.display === 'block'
-  }
-
-  function reposition() {
-    if (!isOpen()) return
-    const bounds = anchor.getBoundingClientRect()
-    const width = panel.offsetWidth
-    const gap = 8
-    let left = bounds.right + gap
-    if (left + width > window.innerWidth - gap) {
-      const otherSide = bounds.left - width - gap
-      left = otherSide >= gap ? otherSide : Math.max(gap, window.innerWidth - width - gap)
-    }
-    panel.style.left = Math.round(left) + 'px'
-    panel.style.top = Math.round(Math.max(gap, Math.min(bounds.top, window.innerHeight - panel.offsetHeight - gap))) + 'px'
-  }
-
-  function close() {
-    if (!panel) return
-    panel.style.display = 'none'
-    trigger?.setAttribute('aria-expanded', 'false')
   }
 
   function update(sample, loading = false) {
-    if (!isOpen()) return
+    if (!status || panel.hidden) return
     const available = new Set(buildSegments(sample, PLATE_METRIC_IDS).map((segment) => segment.metric))
     for (const [id, { card }] of options) card.style.display = available.has(id) ? 'flex' : 'none'
     for (const { heading, grid, metrics } of groups) {
@@ -122,23 +69,13 @@ export function createPlateSettings(settings, onChange, readSample, getSample) {
     reposition()
   }
 
-  function toggle(parent, button) {
-    if (isOpen()) { close(); return }
-    if (!panel) build()
-    anchor = parent
-    trigger = button
+  function open() {
+    if (!status) build()
     sync()
-    panel.style.display = 'block'
-    trigger.setAttribute('aria-expanded', 'true')
     const sample = getSample?.()
     update(sample, !sample)
     readSample?.().then((next) => { if (!next && !getSample?.()) update(null) })
-    done.focus({ preventScroll: true })
   }
 
-  return {
-    toggle, close, reposition, update,
-    contains: (target) => !!(isOpen() && target && panel.contains(target)),
-    dispose() { panel?.remove() },
-  }
+  return { open, update }
 }

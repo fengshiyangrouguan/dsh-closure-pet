@@ -4,6 +4,7 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { Readable } from 'node:stream'
+import { initialSchedule } from '../assets/src/shared/work-schedule.js'
 
 // 用临时 DSH_HOME，避免写到真实的 ~/.dsh
 const tmpHome = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-pet-host-'))
@@ -82,6 +83,9 @@ test('apply() 注册事件与全部路由', async (t) => {
     'exact /dsh-closure/ping',
     'exact /dsh-closure/state',
     'exact /dsh-closure/config',
+    'exact /dsh-closure/desktop/health',
+    'exact /dsh-closure/desktop/start',
+    'exact /dsh-closure/desktop/stop',
     'exact /dsh-closure/hardware',
     'prefix /dsh-closure/assets',
   ])
@@ -102,7 +106,10 @@ test('apply() 注册事件与全部路由', async (t) => {
   assert.equal(cfgBody.settings.size, 1)
 
   // /config PUT：越界值被归一化，并落盘
-  const put = await callRoute(routes, '/dsh-closure/config', 'PUT', { settings: { size: 99, opacity: 0, mirror: 'never' } })
+  const workSchedule = initialSchedule('18:15')
+  workSchedule.enabled = true
+  workSchedule.days[2][2].enabled = true
+  const put = await callRoute(routes, '/dsh-closure/config', 'PUT', { settings: { size: 99, opacity: 0, mirror: 'never', workSchedule } })
   assert.equal(put.statusCode, 200)
   const putBody = JSON.parse(put.body)
   assert.equal(putBody.settings.size, 2)
@@ -122,6 +129,7 @@ test('apply() 注册事件与全部路由', async (t) => {
   assert.equal(saved2.settings.idleChatterMinutes, 5)
   assert.equal(saved2.settings.idleChatterChance, 0.4)
   assert.equal(saved2.settings.size, 2, 'partial PUT should keep earlier settings')
+  assert.deepEqual(saved2.settings.workSchedule, workSchedule)
 
   // /hardware：固定形状；无 nvidia-smi 也必须是 200 + gpus: []
   const hw = await callRoute(routes, '/dsh-closure/hardware', 'GET')

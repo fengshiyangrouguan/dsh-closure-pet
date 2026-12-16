@@ -5,6 +5,7 @@
 // 依赖注入：getState() 读 /state、pet、size()、settings。
 
 import { PREFIX } from '../core/env.js'
+import { clockInfo, nextQuote } from './clocktext.js'
 
 const FILE_ACTIONS = new Map([
   ['read', '读取'],
@@ -90,7 +91,69 @@ export function createBubble(deps) {
   var approval = null
   var approvalCount = 0
 
+  // 审核 > 到点提醒 > 日常台词。审核暂时占用气泡时保留待确认的提醒。
+  let alarm = null
+  let alarmButton
+  let alarmTimeout
+
+  function dismissAlarm() {
+    clearTimeout(alarmTimeout)
+    alarm = null
+    if (!approval && bubbleMode === 'alarm') hideBubble()
+  }
+
+  function presentAlarm() {
+    if (!alarm || approval) return
+    clearTimeout(alarmTimeout)
+    hideBubble()
+    bubbleMode = 'alarm'
+    bubbleShown = true
+    refreshBubble()
+    popBubbleIn()
+    if (!alarm.confirm) alarmTimeout = setTimeout(dismissAlarm, 7500)
+  }
+
+  function showAlarm(copy, confirm, onConfirm) {
+    alarm = { copy, confirm, onConfirm }
+    presentAlarm()
+  }
+
+  function renderAlarm() {
+    if (!alarmButton) {
+      alarmButton = document.createElement('button')
+      alarmButton.type = 'button'
+      alarmButton.dataset.petInteractive = ''
+      alarmButton.style.cssText = 'position:absolute;box-sizing:border-box;left:0;top:0;width:max-content;max-width:calc(100vw - 20px);' +
+        'padding:10px 14px;background:#232333;color:#faf9ff;border:1px solid #686485;border-radius:13px;' +
+        'box-shadow:0 5px 15px #0003;font:13px/1.55 "Segoe UI","Microsoft YaHei UI",sans-serif;text-align:left;' +
+        'pointer-events:auto;cursor:pointer;white-space:normal'
+      const title = document.createElement('strong')
+      title.style.cssText = 'display:block;font-size:15px'
+      const action = document.createElement('span')
+      action.style.cssText = 'display:block;margin-top:5px;text-align:right;color:#c3bcff;font-size:12px'
+      alarmButton.append(title, document.createElement('span'), action)
+      alarmButton.addEventListener('click', () => {
+        alarm?.onConfirm()
+        dismissAlarm()
+      })
+      bubbleEl.appendChild(alarmButton)
+    }
+    bubbleTextEl.style.display = bubbleSvg.style.display = 'none'
+    alarmButton.style.display = 'block'
+    const [title, body, action] = alarmButton.children
+    title.textContent = alarm.copy.title
+    title.style.color = alarm.copy.event === 'focus-complete' ? '#86ead1' : '#ffabb3'
+    body.textContent = alarm.copy.body
+    action.textContent = alarm.confirm ? '知道了 ✓' : '点击收起'
+    bubbleW = alarmButton.offsetWidth
+    bubbleH = alarmButton.offsetHeight
+    bubbleEl.style.width = bubbleW + 'px'
+    bubbleEl.style.height = bubbleH + 'px'
+    placeBubble()
+  }
+
   function hideBubble() {
+    if (alarmButton) alarmButton.style.display = 'none'
     bubbleShown = false
     approval = null
     bubbleDialogText = ''
@@ -109,6 +172,8 @@ export function createBubble(deps) {
   var bubbleEventUntil = 0
   var bubbleDialogText = ''
   var bubbleDialogUntil = 0
+  // 常规气泡里的那句台词：只在没有事件/对话/审核时刷新，避免每秒乱跳
+  var bubbleQuote = ''
   var bubbleMode = 'info'   // 'event'（事件反馈，过期即收）| 'info'（点击查看，常驻 5.2s）
 
   function ensureFont() {
@@ -389,6 +454,16 @@ export function createBubble(deps) {
     return parts.join(' · ')
   }
 
+  function withTimer(rows) {
+    const view = deps.pomodoro?.snapshot()
+    if (!view?.active) return rows
+    const row = { text: view.label + ' ' + view.text, size: BUBBLE_SIZE, color: view.phase === 'focus' ? '#6555b8' : '#2f855a' }
+    // 日程里放在台词前，保留最后一行给点击交互。
+    if (settings.bubbleClock !== false) rows.splice(-1, 0, row)
+    else rows.push(row)
+    return rows
+  }
+
   // 气泡内容：金额行最大，其余为小字辅助行（分级排版由 bubbleTiers 开关控制）
   function bubbleLines() {
     if (approval) {
@@ -418,13 +493,31 @@ export function createBubble(deps) {
     }
     // 点击交互：复用完整信息气泡，对话放最后一行、常规字重，金额前加“余额”
     if (bubbleDialogText && Date.now() < bubbleDialogUntil) {
+      var dialogRow = { text: bubbleDialogText, size: BUBBLE_SIZE, bold: false, color: '#c0392b' }
+      if (settings.bubbleClock !== false) {
+        var clockRows = clockLines()
+        if (clockRows.length) clockRows[clockRows.length - 1] = dialogRow
+        return withTimer(clockRows)
+      }
       var info = infoLines()
       if (info.length && info[0].bold && info[0].size >= BUBBLE_SIZE_MID) {
         info[0] = { text: '余额 ' + info[0].text, size: info[0].size, bold: info[0].bold }
       }
-      return info.concat([{ text: bubbleDialogText, size: BUBBLE_SIZE, bold: false }])
+      return withTimer(info).concat([dialogRow])
     }
-    return infoLines()
+    return withTimer(settings.bubbleClock !== false ? clockLines() : infoLines())
+  }
+
+  // 常规气泡（3.3 起）：时间 / 日期星期 / 距下班倒计时 / 阿米娅台词
+  function clockLines() {
+    var info = clockInfo(new Date(), deps.offwork ? deps.offwork() : '', settings.workSchedule)
+    if (!bubbleQuote || (settings.workSchedule?.enabled && info.off && bubbleQuote.includes('下班'))) bubbleQuote = nextQuote()
+    return [
+      { text: info.time, size: BUBBLE_SIZE_BIG, bold: true },
+      { text: info.date, size: BUBBLE_SIZE },
+      { text: info.countdown, size: BUBBLE_SIZE, color: info.off ? '#2f855a' : '#6b7280' },
+      { text: bubbleQuote, size: BUBBLE_SIZE, color: '#c0392b' },
+    ]
   }
 
   function infoLines() {
@@ -476,14 +569,12 @@ export function createBubble(deps) {
     var ratio = centerX < window.innerWidth / 2 ? 0.32 : 0.68
     var left = Math.round(centerX - bubbleW * ratio)
     left = Math.min(Math.max(8, left), Math.max(8, window.innerWidth - bubbleW - 8))
-    var top = Math.round(pet.pos.y - bubbleH - 2)
-    var below = top < 8
-    var belowTop = Math.round(pet.pos.y + s.h + 2)
+    var aboveEdge = pet.pos.y - (deps.plateHeight?.('top') || 0)
+    var belowTop = Math.round(pet.pos.y + s.h + 2 + (deps.plateHeight?.('bottom') || 0))
+    var top = Math.round(aboveEdge - bubbleH - 2)
+    var below = top < 8 && window.innerHeight - belowTop > aboveEdge
     if (below) top = belowTop
-    if (approval && top + bubbleH > window.innerHeight - 8) {
-      below = window.innerHeight - belowTop > pet.pos.y
-      top = Math.min(Math.max(8, top), Math.max(8, window.innerHeight - bubbleH - 8))
-    }
+    top = Math.min(Math.max(8, top), Math.max(8, window.innerHeight - bubbleH - 8))
     bubbleEl.style.left = left + 'px'
     bubbleEl.style.top = top + 'px'
     // 弹出动画的轴心：在桌宠上方时用底边，翻到下方时用顶边
@@ -500,6 +591,8 @@ export function createBubble(deps) {
   function refreshBubble() {
     if (!pet.pos) return
     ensureBubble()
+    if (alarm && !approval) return renderAlarm()
+    bubbleTextEl.style.display = bubbleSvg.style.display = ''
     var lines = bubbleLines()
     // 1) 先按占位尾巴量出尺寸；2) 用真实尺寸判定上下/左右；3) 用正确尾巴重画再落位
     renderBubble(lines, 0, false)
@@ -519,6 +612,7 @@ export function createBubble(deps) {
       if (!bubbleShown || !bubbleEl || !pet.pos) return
       var pos = placeBubble()
       // 尾巴指向/上下翻转发生变化时才重画外框
+      if (alarm && !approval) return
       if (pos.tailCenter !== bubbleTailCenter || pos.below !== bubbleTailUp) {
         bubbleTailCenter = pos.tailCenter
         bubbleTailUp = !!pos.below
@@ -577,11 +671,13 @@ export function createBubble(deps) {
   }
 
   function showBubble(eventText, eventMs) {
-    if (!settings.bubble || approval) return
+    if (!settings.bubble || approval || alarm) return
     ensureFont()
     var wasVisible = bubbleShown
     bubbleDialogText = ''
     bubbleDialogUntil = 0
+    // 每次重新弹出（含点击=无参调用）就换一句台词
+    bubbleQuote = nextQuote()
     var ms = eventDuration(eventText, eventMs)
     if (Array.isArray(eventText)) {
       bubbleEventRows = eventText
@@ -632,7 +728,7 @@ export function createBubble(deps) {
   }
 
   function showDialog(text, eventMs) {
-    if (!settings.bubble || !text || approval) return
+    if (!settings.bubble || !text || approval || alarm) return
     ensureFont()
     var wasVisible = bubbleShown
     bubbleEventRows = null
@@ -691,12 +787,18 @@ export function createBubble(deps) {
 
   function showApproval(request, count) {
     if (!request || !settings.bubble) {
-      if (approval) hideBubble()
+      if (approval) {
+        hideBubble()
+        presentAlarm()
+      }
       return
     }
     var changed = !approval || approval.id !== request.id
     if (!changed && approvalCount === count) return
-    if (changed) hideBubble()
+    if (changed) {
+      clearTimeout(alarmTimeout)
+      hideBubble()
+    }
     approval = request
     approvalCount = count
     bubbleMode = 'approval'
@@ -706,6 +808,7 @@ export function createBubble(deps) {
   }
 
   function dispose() {
+    dismissAlarm()
     hideBubble()
     if (bubbleFollowRaf) { cancelAnimationFrame(bubbleFollowRaf); bubbleFollowRaf = 0 }
     if (bubbleHideTimer) { clearTimeout(bubbleHideTimer); bubbleHideTimer = 0 }
@@ -717,5 +820,16 @@ export function createBubble(deps) {
     bubbleSvg = null
   }
 
-  return { show: showBubble, dialog: showDialog, approval: showApproval, extend: extendDuration, refresh: refreshBubble, follow: followBubble, hide: hideBubble, dispose: dispose, isShown: function () { return bubbleShown } }
+  function setOffwork() {
+    bubbleQuote = nextQuote()
+    if (bubbleShown) refreshBubble()
+  }
+
+  function hideNormal() {
+    if (alarm && !approval) return
+    hideBubble()
+    presentAlarm()
+  }
+
+  return { alarm: showAlarm, dismissAlarm, show: showBubble, dialog: showDialog, approval: showApproval, setOffwork: setOffwork, extend: extendDuration, refresh: refreshBubble, follow: followBubble, hide: hideNormal, dispose: dispose, isShown: function () { return bubbleShown } }
 }

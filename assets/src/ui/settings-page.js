@@ -4,6 +4,7 @@
 import DEFAULT_DIALOGUES from '../config/dialogues.json' with { type: 'json' }
 import { PREFIX } from '../core/env.js'
 import { SETTINGS_DEFAULTS } from '../shared/protocol.js'
+import { makeScheduleEditor } from './schedule-editor.js'
 
 const STATE_GROUPS = [
   ['idle', '闲时随机'],
@@ -31,6 +32,7 @@ const INTERACT_GROUPS = [
 
 export function makeSettingsSection(React) {
   const h = React.createElement
+  const ScheduleEditor = makeScheduleEditor(React)
 
   function Field(props) {
     return h('label', { style: { display: 'flex', alignItems: 'center', gap: 12, margin: '10px 0' } },
@@ -41,6 +43,69 @@ export function makeSettingsSection(React) {
         style: { width: 140, padding: '6px 8px', borderRadius: 6, border: '1px solid var(--dsh-border, #ccc)', background: 'transparent', color: 'inherit' },
       }),
       props.hint ? h('span', { style: { fontSize: 12, opacity: 0.65 } }, props.hint) : null,
+    )
+  }
+
+  function Toggle(props) {
+    return h('label', { style: { display: 'flex', alignItems: 'center', gap: 12, margin: '10px 0' } },
+      h('span', { style: { width: 150, color: 'var(--dsh-text-2, #666)' } }, props.label),
+      h('input', {
+        type: 'checkbox', checked: !!props.value,
+        onChange: (e) => props.onChange(e.target.checked),
+        style: { width: 16, height: 16, cursor: 'pointer' },
+      }),
+      props.hint ? h('span', { style: { fontSize: 12, opacity: 0.65 } }, props.hint) : null,
+    )
+  }
+
+  function DesktopWindowField() {
+    var hook = React.useState({ running: false, busy: false, loading: true, error: '', electron: null })
+    var st = hook[0]
+    var setSt = hook[1]
+    function patch2(next) { setSt(Object.assign({}, st, next)) }
+    function refresh() {
+      if (typeof fetch !== 'function') return
+      fetch(PREFIX + '/desktop/health', { cache: 'no-store' })
+        .then(function (r) { return r.ok ? r.json() : null })
+        .then(function (j) {
+          var d = j && j.desktop
+          patch2({ loading: false, running: !!(d && d.running), electron: d && d.electron, error: (d && d.lastError) || '' })
+        })
+        .catch(function () { patch2({ loading: false }) })
+    }
+    if (React.useEffect) {
+      React.useEffect(function () {
+        refresh()
+        var t = setInterval(refresh, 4000)
+        return function () { clearInterval(t) }
+      }, [])
+    }
+    function act(which) {
+      patch2({ busy: true, error: '' })
+      fetch(PREFIX + '/desktop/' + which, { method: 'POST' })
+        .then(function (r) { return r.json().catch(function () { return {} }).then(function (j) { return { ok: r.ok, j: j } }) })
+        .then(function (res) {
+          var j = res.j || {}
+          if (!res.ok || j.ok === false) { patch2({ busy: false, error: j.error || '操作失败' }); return }
+          refresh()
+          setTimeout(function () { patch2({ busy: false }) }, 700)
+        })
+        .catch(function (e) { patch2({ busy: false, error: String((e && e.message) || e) }) })
+    }
+    var statusText = st.loading ? '检测中…' : (st.running ? '副窗运行中（系统置顶）' : '副窗未开启')
+    return h('div', { style: { margin: '14px 0', padding: '10px 12px', border: '1px solid var(--dsh-border, #ccc)', borderRadius: 8 } },
+      h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' } },
+        h('div', null,
+          h('strong', { style: { fontSize: 14 } }, '桌面副窗（离开 DSH 也显示）'),
+          h('div', { style: { fontSize: 12, opacity: 0.7, marginTop: 2 } }, statusText + (st.electron ? '' : ' · 未找到 Electron 运行时')),
+          st.error ? h('div', { style: { fontSize: 12, color: '#c0392b', marginTop: 4 } }, st.error) : null
+        ),
+        h('span', { style: { display: 'inline-flex', gap: 8 } },
+          h('button', { type: 'button', disabled: st.busy || st.running, onClick: function () { act('start') }, style: { padding: '4px 12px', borderRadius: 6, border: '1px solid var(--dsh-border, #bbb)', background: 'transparent', color: 'inherit', cursor: 'pointer' } }, '开启副窗'),
+          h('button', { type: 'button', disabled: st.busy || !st.running, onClick: function () { act('stop') }, style: { padding: '4px 12px', borderRadius: 6, border: '1px solid var(--dsh-border, #bbb)', background: 'transparent', color: 'inherit', cursor: 'pointer' } }, '关闭')
+        )
+      ),
+      h('div', { style: { fontSize: 12, opacity: 0.6, marginTop: 6 } }, '独立置顶透明窗，可在任意应用上方显示；与上方“启用桌宠”（DSH 网页内）互不影响。')
     )
   }
 
@@ -130,6 +195,24 @@ export function makeSettingsSection(React) {
     return h('div', { style: { padding: '8px 4px 32px', maxWidth: 720 } },
       h('h2', { style: { margin: '0 0 4px', fontSize: 20 } }, '可露希尔桌宠'),
       h('p', { style: { margin: '0 0 18px', opacity: 0.65, fontSize: 13 } }, '低频配置。大小、透明度、气泡样式仍在右键面板里。'),
+
+      h('h3', { style: { margin: '0 0 4px', fontSize: 16 } }, '桌宠'),
+      h(Toggle, {
+        label: '启用桌宠',
+        value: settings.enabled !== false,
+        onChange: (v) => patch({ enabled: v }),
+        hint: '关掉后隐藏 DSH 窗口内的桌宠与气泡，保留设置',
+      }),
+      h(DesktopWindowField, null),
+
+      h('h3', { style: { margin: '0 0 4px', fontSize: 16 } }, '气泡内容'),
+      h(Toggle, {
+        label: '显示时间与倒计时',
+        value: settings.bubbleClock !== false,
+        onChange: (v) => patch({ bubbleClock: v }),
+        hint: '日期、星期、当前时间与距下班还有多久；关掉后退回余额账单',
+      }),
+      h(ScheduleEditor, { settings, patch }),
 
       h(Field, {
         label: '余额不足阈值', value: settings.lowThreshold === undefined ? SETTINGS_DEFAULTS.lowThreshold : settings.lowThreshold,

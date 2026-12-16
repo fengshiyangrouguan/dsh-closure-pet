@@ -10,7 +10,7 @@ test('宿主配置恢复硬件挂牌开关、位置及锁定状态，并通知�
   globalThis.fetch = () => Promise.resolve({
     ok: true,
     json: () => Promise.resolve({
-      settings: { plate: true, platePosition: 'top', platePositionLocked: true, plateMetrics: ['ramUsed', 'gpuPower'] },
+      settings: { plate: true, schedulePlate: false, pomodoroPlate: false, platePosition: 'top', platePositionLocked: true, plateMetrics: ['ramUsed', 'gpuPower'] },
     }),
   })
   const settings = { ...SETTINGS_DEFAULTS }
@@ -31,6 +31,8 @@ test('宿主配置恢复硬件挂牌开关、位置及锁定状态，并通知�
   state.loadHostConfig()
   await new Promise((resolve) => setTimeout(resolve, 0))
   assert.equal(settings.plate, true)
+  assert.equal(settings.schedulePlate, false)
+  assert.equal(settings.pomodoroPlate, false)
   assert.equal(settings.platePosition, 'top')
   assert.equal(settings.platePositionLocked, true)
   assert.deepEqual(settings.plateMetrics, ['ramUsed', 'gpuPower'])
