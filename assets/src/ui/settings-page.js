@@ -13,8 +13,6 @@ const STATE_GROUPS = [
 
 const EVENT_GROUPS = [
   ['credited', '到账'],
-  ['peakTime', '峰时'],
-  ['valleyTime', '谷时'],
   ['lowBalance', '余额不足'],
   ['turnInterrupted', '对话中断'],
   ['error', '出错'],

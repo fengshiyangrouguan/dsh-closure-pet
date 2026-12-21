@@ -420,7 +420,7 @@ export function createBubble(deps) {
     if (bubbleDialogText && Date.now() < bubbleDialogUntil) {
       var info = infoLines()
       if (info.length && info[0].bold && info[0].size >= BUBBLE_SIZE_MID) {
-        info[0] = { text: '余额 ' + info[0].text, size: info[0].size, bold: info[0].bold }
+        info[0] = { text: info[0].text, size: info[0].size, bold: info[0].bold }
       }
       return info.concat([{ text: bubbleDialogText, size: BUBBLE_SIZE, bold: false }])
     }
@@ -430,40 +430,21 @@ export function createBubble(deps) {
   function infoLines() {
     var rows = []
     var s = getState()
-    var b = s && s.balance
-    if (b && b.ok) {
-      // 金额单独成行、放到最大字号；金额太长（如 ¥12345.67）时降一档，避免被折行
-      var amountText = fmtMoney(b.total, b.currency)
-      var amountSize = measureText(amountText, BUBBLE_SIZE_BIG) > bubblePx(BUBBLE_MAX_W)
-        ? BUBBLE_SIZE_MID
-        : BUBBLE_SIZE_BIG
-      rows.push({ text: amountText, size: amountSize, bold: true })
-      var hint = ''
-      if (b.low) hint = '要花光了哦！'
-      if (b.stale) hint = (hint ? hint + ' ' : '') + '未刷新'
-      if (hint) rows.push({ text: hint, size: BUBBLE_SIZE, color: '#c0392b' })
-    } else if (b && b.signedOut) {
-      rows.push({ text: '博士还没有登录CLSR哦', size: BUBBLE_SIZE })
-    } else {
-      rows.push({ text: '嗯……余额数据还没同步', size: BUBBLE_SIZE })
-    }
-    if (s) {
-      var sp = s.spend
-      if (sp) {
-        var parts = ['今天花掉 ' + fmtMoney(sp.today, 'CNY')]
-        if (Number(sp.turnAmount) > 0) parts.push('本轮 ' + fmtMoney(sp.turnAmount, 'CNY'))
-        rows.push({ text: parts.join(' · '), size: BUBBLE_SIZE })
-        // 使用源脚注：同样字号、颜色压淡
-        var foot = sourceFootnote(sp)
-        if (foot) rows.push({ text: foot, size: BUBBLE_SIZE, color: '#6b7280' })
+    var q = s && s.balance
+    if (q && q.ok) {
+      if (q.label) rows.push({ text: q.label, size: BUBBLE_SIZE, color: '#6b7280' })
+      rows.push({ text: '剩余 ' + Math.round(q.total) + '%', size: BUBBLE_SIZE_BIG, bold: true })
+      if (q.low) rows.push({ text: '额度快用完了哦！', size: BUBBLE_SIZE, color: '#c0392b' })
+      if (q.resetTime) {
+        var d = new Date(q.resetTime)
+        if (isFinite(d.getTime())) {
+          var mm = d.getMinutes(); var hh = d.getHours()
+          rows.push({ text: '刷新于 ' + (hh < 10 ? '0' : '') + hh + ':' + (mm < 10 ? '0' : '') + mm, size: BUBBLE_SIZE })
+        }
       }
-      var peak = s.period === 'peak'
-      var left = s.periodNextChangeAt ? Math.max(0, s.periodNextChangeAt - Date.now()) : null
-      rows.push({
-        text: (peak ? '峰时' : '谷时') + (left !== null ? ' 距' + (peak ? '谷时' : '峰时') + ' ' + hhmmss(left) : ''),
-        size: BUBBLE_SIZE,
-        color: peak ? '#c0392b' : '#2f855a',
-      })
+      if (q.stale) rows.push({ text: '未刷新', size: BUBBLE_SIZE, color: '#6b7280' })
+    } else {
+      rows.push({ text: '嗯……额度数据还没同步', size: BUBBLE_SIZE })
     }
     return rows
   }

@@ -56,8 +56,6 @@
     "thinkIdle",
     "lowBalance",
     "credited",
-    "peakTime",
-    "valleyTime",
     "turnInterrupted",
     "error",
     "toolSuccess",
@@ -146,7 +144,7 @@
   }
 
   // assets/src/core/env.js
-  var PREFIX = "/dsh-closure";
+  var PREFIX = (globalThis.__AGY_CLOSURE_BASE__ || "") + "/dsh-closure";
   var CANVAS_W = 300;
   var FRAME = { x: -229.1, y: -10.6, w: 443.6, h: 373.4 };
   var MARGIN = 12;
@@ -1752,7 +1750,7 @@
       if (bubbleDialogText && Date.now() < bubbleDialogUntil) {
         var info = infoLines();
         if (info.length && info[0].bold && info[0].size >= BUBBLE_SIZE_MID) {
-          info[0] = { text: "\u4F59\u989D " + info[0].text, size: info[0].size, bold: info[0].bold };
+          info[0] = { text: info[0].text, size: info[0].size, bold: info[0].bold };
         }
         return info.concat([{ text: bubbleDialogText, size: BUBBLE_SIZE, bold: false }]);
       }
@@ -1761,36 +1759,22 @@
     function infoLines() {
       var rows = [];
       var s = getState();
-      var b = s && s.balance;
-      if (b && b.ok) {
-        var amountText = fmtMoney(b.total, b.currency);
-        var amountSize = measureText(amountText, BUBBLE_SIZE_BIG) > bubblePx(BUBBLE_MAX_W) ? BUBBLE_SIZE_MID : BUBBLE_SIZE_BIG;
-        rows.push({ text: amountText, size: amountSize, bold: true });
-        var hint = "";
-        if (b.low) hint = "\u8981\u82B1\u5149\u4E86\u54E6\uFF01";
-        if (b.stale) hint = (hint ? hint + " " : "") + "\u672A\u5237\u65B0";
-        if (hint) rows.push({ text: hint, size: BUBBLE_SIZE, color: "#c0392b" });
-      } else if (b && b.signedOut) {
-        rows.push({ text: "\u535A\u58EB\u8FD8\u6CA1\u6709\u767B\u5F55CLSR\u54E6", size: BUBBLE_SIZE });
-      } else {
-        rows.push({ text: "\u55EF\u2026\u2026\u4F59\u989D\u6570\u636E\u8FD8\u6CA1\u540C\u6B65", size: BUBBLE_SIZE });
-      }
-      if (s) {
-        var sp = s.spend;
-        if (sp) {
-          var parts = ["\u4ECA\u5929\u82B1\u6389 " + fmtMoney(sp.today, "CNY")];
-          if (Number(sp.turnAmount) > 0) parts.push("\u672C\u8F6E " + fmtMoney(sp.turnAmount, "CNY"));
-          rows.push({ text: parts.join(" \xB7 "), size: BUBBLE_SIZE });
-          var foot = sourceFootnote(sp);
-          if (foot) rows.push({ text: foot, size: BUBBLE_SIZE, color: "#6b7280" });
+      var q = s && s.balance;
+      if (q && q.ok) {
+        if (q.label) rows.push({ text: q.label, size: BUBBLE_SIZE, color: "#6b7280" });
+        rows.push({ text: "\u5269\u4F59 " + Math.round(q.total) + "%", size: BUBBLE_SIZE_BIG, bold: true });
+        if (q.low) rows.push({ text: "\u989D\u5EA6\u5FEB\u7528\u5B8C\u4E86\u54E6\uFF01", size: BUBBLE_SIZE, color: "#c0392b" });
+        if (q.resetTime) {
+          var d = new Date(q.resetTime);
+          if (isFinite(d.getTime())) {
+            var mm = d.getMinutes();
+            var hh = d.getHours();
+            rows.push({ text: "\u5237\u65B0\u4E8E " + (hh < 10 ? "0" : "") + hh + ":" + (mm < 10 ? "0" : "") + mm, size: BUBBLE_SIZE });
+          }
         }
-        var peak = s.period === "peak";
-        var left = s.periodNextChangeAt ? Math.max(0, s.periodNextChangeAt - Date.now()) : null;
-        rows.push({
-          text: (peak ? "\u5CF0\u65F6" : "\u8C37\u65F6") + (left !== null ? " \u8DDD" + (peak ? "\u8C37\u65F6" : "\u5CF0\u65F6") + " " + hhmmss(left) : ""),
-          size: BUBBLE_SIZE,
-          color: peak ? "#c0392b" : "#2f855a"
-        });
+        if (q.stale) rows.push({ text: "\u672A\u5237\u65B0", size: BUBBLE_SIZE, color: "#6b7280" });
+      } else {
+        rows.push({ text: "\u55EF\u2026\u2026\u989D\u5EA6\u6570\u636E\u8FD8\u6CA1\u540C\u6B65", size: BUBBLE_SIZE });
       }
       return rows;
     }
@@ -2857,8 +2841,8 @@
       "\u6211\u4E00\u5F00\u59CB\u89C1\u5230\u4F60\u7684\u65F6\u5019\uFF0C\u89C9\u5F97\u4F60\u662F\u4E2A\u8C1C\u3002\u8FD9\u4E48\u591A\u5E74\u4E0B\u6765\uFF0C\u4F60\u8EAB\u4E0A\u7684\u8C1C\u56E2\u7EC8\u4E8E\u89E3\u5F00\uFF0C\u53EF\u89E3\u5F00\u7684\u8C1C\u56E2\u5374\u6210\u4E86\u6700\u5927\u7684\u654C\u4EBA\u2026\u2026\u522B\u62C5\u5FC3\uFF0C\u4E0D\u7BA1\u524D\u9762\u662F\u4EC0\u4E48\uFF0C\u6211\u90FD\u4F1A\u5728\u5DE5\u7A0B\u90E8\u7B49\u7740\u4FEE\u4F60\u7684\u70ED\u6C34\u58F6\u7684\uFF0C\u563F\u563F\u3002"
     ],
     sadIdle: [
-      "\u9884\u7B97\u7684\u4E8B\u2026\u2026\u518D\u60F3\u60F3\u529E\u6CD5\u5427\u3002",
-      "\u522B\u592A\u62C5\u5FC3\uFF0C\u535A\u58EB\u3002\u73B0\u5728\u7684\u8D44\u91D1\u6211\u8FD8\u80FD\u518D\u575A\u6301\u4E00\u6BB5\u65F6\u95F4\u3002",
+      "\u989D\u5EA6\u7684\u4E8B\u2026\u2026\u518D\u60F3\u60F3\u529E\u6CD5\u5427\u3002",
+      "\u522B\u592A\u62C5\u5FC3\uFF0C\u535A\u58EB\u3002\u5269\u4E0B\u7684\u989D\u5EA6\u6211\u8FD8\u80FD\u518D\u6491\u4E00\u9635\u3002",
       "\u91C7\u8D2D\u90E8\u7684\u53F7\u7801\u6211\u5199\u5728\u4F60\u8863\u670D\u4E0A\u4E86\uFF0C\u6211\u4E0D\u5728\u4E5F\u6709\u4EBA\u63A5\u542C\u54E6\uFF01"
     ],
     thinkIdle: [
@@ -2873,19 +2857,12 @@
       "\u4ECA\u5929\u7684\u5DE5\u4F5C\u91CF\u6709\u70B9\u5927\u554A\u535A\u58EB\u2026\u2026"
     ],
     credited: [
-      "\u7ECF\u8D39\u5230\u8D26~\u53EF\u9732\u5E0C\u5C14\u7EE7\u7EED\u4E3A\u4F60\u6548\u529B\uFF01",
-      "good~\u7ECF\u8D39\u5230\u8D26\u4E86\u535A\u58EB~",
-      "\u611F\u8C22\u60E0\u987E~\u91C7\u8D2D\u90E8\u968F\u65F6\u6B22\u8FCE\u4E0B\u6B21\u5149\u4E34\uFF01"
-    ],
-    peakTime: [
-      "\u5F00\u59CB\u6309\u539F\u4EF7\u6536\u8D39\u4E86\u54E6\u535A\u58EB~"
-    ],
-    valleyTime: [
-      "\u8C37\u65F6\u5230\u4E86\uFF0C\u535A\u58EB~\u51B2\u554A\uFF01",
-      "\u53EF\u9732\u5E0C\u5C14\u5927\u51CF\u4EF7\u65F6\u95F4\u5230~"
+      "\u989D\u5EA6\u5237\u65B0\u5566~\u53EF\u9732\u5E0C\u5C14\u7EE7\u7EED\u4E3A\u4F60\u6548\u529B\uFF01",
+      "good~\u989D\u5EA6\u56DE\u6765\u4E86\u535A\u58EB~",
+      "\u65B0\u7684\u989D\u5EA6\u5230\u8D26\uFF0C\u5C3D\u7BA1\u5DEE\u9063\u5427~"
     ],
     lowBalance: [
-      "\u535A\u58EB\uFF01\u9884\u7B97\u5FEB\u89C1\u5E95\u4E86\n\u8BE5\u6279\u7ECF\u8D39\u5566\uFF01"
+      "\u535A\u58EB\uFF01\u989D\u5EA6\u5FEB\u89C1\u5E95\u4E86\n\u7701\u7740\u70B9\u7528\u54E6\uFF01"
     ],
     turnInterrupted: [
       "\u6B38\uFF1F\u600E\u4E48\u7A81\u7136\u6390\u65AD\u4E86\uFF1F",
@@ -2954,9 +2931,9 @@
     }
     return {};
   }
-  function money(n) {
+  function pct(n) {
     if (!isFinite(Number(n))) return "\u2014";
-    return "\xA5" + Number(n).toFixed(2);
+    return Math.round(Number(n)) + "%";
   }
   function simple(text, sound) {
     return text ? { text: String(text), sound: sound || void 0 } : null;
@@ -2969,22 +2946,10 @@
         segments: [
           { text: "\u53EF\u9732\u5E0C\u5C14", tier: "title" },
           { text, tier: "body" },
-          { text: "\u4F59\u989D " + money(cur.balance && cur.balance.total), tier: "number" }
+          { text: "\u989D\u5EA6 " + pct(cur.balance && cur.balance.total), tier: "number" }
         ],
         sound: "coin"
       };
-    }
-  };
-  var ValleyTimeNotice = class {
-    build(ctx) {
-      const text = pick(pool(ctx, "valleyTime", dialogues_default.valleyTime), ctx.lastText);
-      return simple(text);
-    }
-  };
-  var PeakTimeNotice = class {
-    build(ctx) {
-      const text = pick(pool(ctx, "peakTime", dialogues_default.peakTime), ctx.lastText);
-      return simple(text);
     }
   };
   var LowBalanceNotice = class {
@@ -3082,23 +3047,18 @@
       queue: false,
       notice: new InterruptedNotice()
     },
+    "turn-completed": {
+      videos: [],
+      textOnly: true,
+      priority: 30,
+      queue: false,
+      notice: { build: () => ({ sound: "coin" }) }
+    },
     error: {
       videos: [{ clip: "Sad_Begin", from: 0.4, to: 1.8 }],
       priority: 70,
       queue: true,
       notice: new ErrorNotice()
-    },
-    valley_time: {
-      videos: ["Happy"],
-      priority: 75,
-      queue: true,
-      notice: new ValleyTimeNotice()
-    },
-    peak_time: {
-      videos: [{ clip: "Sad_Begin", from: 0.4, to: 1.8 }],
-      priority: 75,
-      queue: true,
-      notice: new PeakTimeNotice()
     },
     interact: {
       videos: ["Interact_1", "Interact_2"],
@@ -3367,7 +3327,6 @@
         return fx;
       }
       if (event.type === "STARTUP_DUE") {
-        fire(event.peak ? "peak_time" : "valley_time", fx);
         return fx;
       }
       if (event.type === "IDLE_CHATTER_DUE") {
@@ -3860,10 +3819,9 @@
           var kind = s.turnEnd && s.turnEnd.kind || "completed";
           if (kind !== "completed") {
             runtime.fire("turn-interrupted");
+          } else {
+            runtime.fire("turn-completed");
           }
-        }
-        if (s.periodSeq > prev.periodSeq) {
-          runtime.fire(s.period === "peak" ? "peak_time" : "valley_time");
         }
       }
       if (isBubbleShown()) refreshBubble();
@@ -4634,257 +4592,19 @@
     }
   }
 
-  // assets/src/ui/settings-page.js
-  var STATE_GROUPS = [
-    ["idle", "\u95F2\u65F6\u968F\u673A"],
-    ["sadIdle", "\u60B2\u4F24\u65F6\u968F\u673A"],
-    ["thinkIdle", "\u601D\u8003\u65F6\u968F\u673A"]
-  ];
-  var EVENT_GROUPS = [
-    ["credited", "\u5230\u8D26"],
-    ["peakTime", "\u5CF0\u65F6"],
-    ["valleyTime", "\u8C37\u65F6"],
-    ["lowBalance", "\u4F59\u989D\u4E0D\u8DB3"],
-    ["turnInterrupted", "\u5BF9\u8BDD\u4E2D\u65AD"],
-    ["error", "\u51FA\u9519"],
-    ["toolSuccess", "\u5DE5\u5177\u6210\u529F"],
-    ["turnEnd", "\u672C\u8F6E\u7ED3\u675F"]
-  ];
-  var INTERACT_GROUPS = [
-    ["interact", "\u901A\u7528\u6C60"],
-    ["interactIdle", "\u95F2\u65F6\u4EA4\u4E92"],
-    ["interactSadIdle", "\u60B2\u4F24\u65F6\u4EA4\u4E92"],
-    ["interactThinkIdle", "\u601D\u8003\u65F6\u4EA4\u4E92"]
-  ];
-  function makeSettingsSection(React) {
-    const h = React.createElement;
-    function Field(props) {
-      return h(
-        "label",
-        { style: { display: "flex", alignItems: "center", gap: 12, margin: "10px 0" } },
-        h("span", { style: { width: 150, color: "var(--dsh-text-2, #666)" } }, props.label),
-        h("input", {
-          type: "number",
-          value: props.value,
-          min: props.min,
-          step: props.step || 1,
-          onChange: (e) => props.onChange(Number(e.target.value)),
-          style: { width: 140, padding: "6px 8px", borderRadius: 6, border: "1px solid var(--dsh-border, #ccc)", background: "transparent", color: "inherit" }
-        }),
-        props.hint ? h("span", { style: { fontSize: 12, opacity: 0.65 } }, props.hint) : null
-      );
-    }
-    function ListEditor(props) {
-      const list = Array.isArray(props.value) ? props.value : [];
-      const update = (next) => props.onChange(next);
-      return h(
-        "div",
-        { style: { margin: "14px 0 18px" } },
-        h(
-          "div",
-          { style: { display: "flex", alignItems: "center", gap: 8, marginBottom: 6 } },
-          h("strong", null, props.title),
-          h("button", {
-            type: "button",
-            onClick: () => update(list.concat("")),
-            style: { border: "1px solid var(--dsh-border, #bbb)", background: "transparent", color: "inherit", borderRadius: 6, cursor: "pointer", padding: "2px 8px" }
-          }, "+")
-        ),
-        list.length === 0 ? h("div", { style: { fontSize: 12, opacity: 0.6 } }, "\u7A7A\uFF0C\u4E0D\u663E\u793A\u901A\u77E5") : null,
-        list.map((text, i) => h(
-          "div",
-          { key: i, style: { display: "flex", gap: 6, marginBottom: 4 } },
-          h("input", {
-            value: text,
-            placeholder: "\u8F93\u5165\u4E00\u6761\u5BF9\u8BDD",
-            onChange: (e) => {
-              const next = list.slice();
-              next[i] = e.target.value;
-              update(next);
-            },
-            style: { flex: 1, padding: "5px 8px", borderRadius: 6, border: "1px solid var(--dsh-border, #ccc)", background: "transparent", color: "inherit" }
-          }),
-          h("button", {
-            type: "button",
-            onClick: () => update(list.filter((_, j) => j !== i)),
-            style: { border: "1px solid var(--dsh-border, #bbb)", background: "transparent", color: "inherit", borderRadius: 6, cursor: "pointer", padding: "2px 8px" }
-          }, "\u2212")
-        ))
-      );
-    }
-    return function SettingsSection({ close }) {
-      const api = window.__dshClosurePet;
-      const [settings2, setSettings] = React.useState(function() {
-        const base = api && api.settings ? api.settings : {};
-        return Object.assign({}, SETTINGS_DEFAULTS, base, {
-          dialogues: Object.assign({}, dialogues_default, base.dialogues || {})
-        });
-      });
-      if (React.useEffect) {
-        React.useEffect(function() {
-          let alive = true;
-          Promise.all([
-            fetch(PREFIX + "/config", { cache: "no-store" }).then((r) => r.ok ? r.json() : null).catch(() => null),
-            fetch(PREFIX + "/assets/src/config/dialogues.json", { cache: "no-store" }).then((r) => r.ok ? r.json() : null).catch(() => null)
-          ]).then(([cfg, file]) => {
-            if (!alive) return;
-            const host = cfg && cfg.settings || {};
-            const dialogues = Object.assign({}, dialogues_default, file || {}, host.dialogues || {});
-            setSettings(Object.assign({}, SETTINGS_DEFAULTS, host, {
-              dialogues
-            }));
-          });
-          return function() {
-            alive = false;
-          };
-        }, []);
+  // assets/src/agy-entry.js
+  (function() {
+    var mountEl = document.createElement("div");
+    mountEl.id = "agy-closure-pet-mount";
+    mountEl.style.cssText = "display:contents";
+    (document.body || document.documentElement).appendChild(mountEl);
+    var dispose = startPet(mountEl, void 0);
+    window.__agyClosurePetDispose = function() {
+      try {
+        if (typeof dispose === "function") dispose();
+      } catch (e) {
       }
-      function patch(next) {
-        setSettings(Object.assign({}, settings2, next));
-        if (api && api.setSettings) {
-          api.setSettings(next, false);
-        }
-        fetch(PREFIX + "/config", {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ settings: next })
-        }).catch(function() {
-        });
-      }
-      function patchDialogue(key, value) {
-        const dialogues = Object.assign({}, settings2.dialogues || {});
-        dialogues[key] = value;
-        patch({ dialogues });
-      }
-      if (!api) {
-        return h("div", { style: { padding: 24, opacity: 0.7 } }, "\u684C\u5BA0\u8FD8\u5728\u542F\u52A8\uFF0C\u8BF7\u7A0D\u540E\u518D\u6253\u5F00\u8BBE\u7F6E\u3002");
-      }
-      return h(
-        "div",
-        { style: { padding: "8px 4px 32px", maxWidth: 720 } },
-        h("h2", { style: { margin: "0 0 4px", fontSize: 20 } }, "\u53EF\u9732\u5E0C\u5C14\u684C\u5BA0"),
-        h("p", { style: { margin: "0 0 18px", opacity: 0.65, fontSize: 13 } }, "\u4F4E\u9891\u914D\u7F6E\u3002\u5927\u5C0F\u3001\u900F\u660E\u5EA6\u3001\u6C14\u6CE1\u6837\u5F0F\u4ECD\u5728\u53F3\u952E\u9762\u677F\u91CC\u3002"),
-        h(Field, {
-          label: "\u4F59\u989D\u4E0D\u8DB3\u9608\u503C",
-          value: settings2.lowThreshold === void 0 ? SETTINGS_DEFAULTS.lowThreshold : settings2.lowThreshold,
-          min: 0,
-          step: 1,
-          onChange: (v) => patch({ lowThreshold: v }),
-          hint: "\u5143"
-        }),
-        h(Field, {
-          label: "\u95F2\u65F6\u5BF9\u8BDD\u95F4\u9694",
-          value: settings2.idleChatterMinutes === void 0 ? SETTINGS_DEFAULTS.idleChatterMinutes : settings2.idleChatterMinutes,
-          min: 0,
-          step: 1,
-          onChange: (v) => patch({ idleChatterMinutes: v }),
-          hint: "\u5206\u949F\uFF1B0 = \u5173\u95ED"
-        }),
-        h(Field, {
-          label: "\u95F2\u65F6\u5BF9\u8BDD\u89E6\u53D1\u6982\u7387",
-          value: Math.round((settings2.idleChatterChance === void 0 ? SETTINGS_DEFAULTS.idleChatterChance : settings2.idleChatterChance) * 100),
-          min: 0,
-          step: 5,
-          onChange: (v) => patch({ idleChatterChance: Math.min(1, Math.max(0, v / 100)) }),
-          hint: "%"
-        }),
-        h("h3", { style: { margin: "26px 0 4px", fontSize: 16 } }, "\u95F2\u65F6\u5BF9\u8BDD\u6C60"),
-        STATE_GROUPS.map(([key, title]) => h(ListEditor, {
-          key,
-          title,
-          value: settings2.dialogues && settings2.dialogues[key] || [],
-          onChange: (v) => patchDialogue(key, v)
-        })),
-        h("h3", { style: { margin: "26px 0 4px", fontSize: 16 } }, "\u70B9\u51FB\u4EA4\u4E92\u5BF9\u8BDD\u6C60"),
-        h("p", { style: { margin: "0 0 8px", opacity: 0.62, fontSize: 12 } }, "\u6BCF\u6B21\u70B9\u51FB\u4ECE\u300C\u901A\u7528\u6C60 + \u5F53\u524D\u72B6\u6001\u6C60\u300D\u4E2D\u62BD\u53D6\uFF1B\u4E09\u79CD\u72B6\u6001\u5404\u6709\u4E00\u4EFD\u72EC\u7ACB\u7684\u95F2\u65F6\u5BF9\u8BDD\u6C60\u3002"),
-        INTERACT_GROUPS.map(([key, title]) => h(ListEditor, {
-          key,
-          title,
-          value: settings2.dialogues && settings2.dialogues[key] || [],
-          onChange: (v) => patchDialogue(key, v)
-        })),
-        h("h3", { style: { margin: "26px 0 4px", fontSize: 16 } }, "\u7279\u6B8A\u4E8B\u4EF6\u5BF9\u8BDD\u6C60"),
-        EVENT_GROUPS.map(([key, title]) => h(ListEditor, {
-          key,
-          title,
-          value: settings2.dialogues && settings2.dialogues[key] || [],
-          onChange: (v) => patchDialogue(key, v)
-        })),
-        h(
-          "div",
-          { style: { marginTop: 24 } },
-          h("button", {
-            type: "button",
-            onClick: close,
-            style: { padding: "8px 16px", borderRadius: 8, border: "1px solid var(--dsh-border, #bbb)", background: "transparent", color: "inherit", cursor: "pointer" }
-          }, "\u5173\u95ED")
-        )
-      );
+      if (mountEl.parentNode) mountEl.parentNode.removeChild(mountEl);
     };
-  }
-
-  // assets/src/client-entry.js
-  function makeFactory() {
-    return function factory(require2) {
-      var React = require2("react");
-      var current2 = null;
-      var getPendingInteractions;
-      function PetLayer() {
-        var ref = React.useRef(null);
-        React.useEffect(function() {
-          var node = ref.current;
-          if (!node) return;
-          var mountEl = document.createElement("div");
-          mountEl.id = "dsh-closure-pet-mount";
-          mountEl.style.cssText = "display:contents";
-          node.appendChild(mountEl);
-          current2 = startPet(mountEl, getPendingInteractions);
-          return function() {
-            var dispose = current2;
-            current2 = null;
-            if (typeof dispose === "function") {
-              try {
-                dispose();
-              } catch (err) {
-              }
-            }
-            if (mountEl.parentNode) mountEl.parentNode.removeChild(mountEl);
-          };
-        }, []);
-        return React.createElement("div", {
-          ref,
-          style: { position: "fixed", left: 0, top: 0, width: 0, height: 0, overflow: "visible", pointerEvents: "none" }
-        });
-      }
-      const SettingsSection = makeSettingsSection(React);
-      return {
-        inject: ["slots"],
-        apply(ctx) {
-          getPendingInteractions = function() {
-            var uiSession = typeof ctx.get === "function" ? ctx.get("uiSession") : ctx.uiSession;
-            return uiSession?.pendingInteractions?.getSnapshot();
-          };
-          ctx.slots.inject("shell.overlay", function() {
-            return ctx.slots.register({
-              name: "shell.overlay",
-              id: "dsh-closure-pet",
-              order: 100
-            }, PetLayer);
-          });
-          ctx.slots.inject("settings.section", function() {
-            return ctx.slots.register({
-              name: "settings.section",
-              id: "dsh-closure-pet",
-              order: 50,
-              label: "\u53EF\u9732\u5E0C\u5C14\u684C\u5BA0"
-            }, SettingsSection);
-          });
-        }
-      };
-    };
-  }
-  window.__ModuleLoader__.load({
-    id: "dsh-closure-pet",
-    factory: makeFactory()
-  });
+  })();
 })();
