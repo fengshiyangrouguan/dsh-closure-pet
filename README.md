@@ -70,6 +70,9 @@
 2. 从 profile 的 `dependencies` 和 `dsh.profile.bundles` 中删除 `dsh-closure-pet`。
 3. 如需清理配置与当日花费记录，可手动删除 `$DSH_HOME/.dshcl.json`。
 
+### 4.其他平台的兼容安装
+- **Antigravity 移植版**：见独立分支 [`agy-closure-pet`](https://github.com/fengshiyangrouguan/dsh-closure-pet/tree/agy-closure-pet)，安装与卸载说明见该分支仓库。
+
 ---
 
 ## 核心功能
