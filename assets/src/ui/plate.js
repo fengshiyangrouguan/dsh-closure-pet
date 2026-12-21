@@ -1,9 +1,10 @@
-// dsh-closure-pet — 硬件状态挂牌（像素风 HUD）
+// dsh-closure-pet — 日程、番茄钟和硬件共用一块挂牌
 //
 // CPU / 内存 / GPU 读数来自 GET /dsh-closure/hardware。
 // 挂在桌宠上方或下方（设置里可选，默认下方），页面隐藏、屏保亮板或开关关闭时停采样。
 
 import { HARDWARE_PATH } from '../shared/protocol.js'
+import { createTimePlate } from './time-plate.js'
 import {
   buildSegments, normalizeScheme,
   PLATE_MAX_ROW_WIDTH, PLATE_LINE_HEIGHT, PLATE_PADDING_Y, PLATE_PADDING_X,
@@ -57,6 +58,10 @@ export function createPlate(deps) {
 
   var el = null
   var boxEl = null
+  var surface = null
+  var timePlate = null
+  var clockTimer = 0
+  var above = false
   var rowEl = null
   var segNodes = {}
   var timer = 0
@@ -93,7 +98,8 @@ export function createPlate(deps) {
     el = document.createElement('div')
     el.id = 'dsh-closure-pet-plate'
     el.setAttribute('data-cl-pet-plate', '')
-    el.setAttribute('aria-hidden', 'true')
+    el.setAttribute('role', 'group')
+    el.setAttribute('aria-label', '桌宠挂牌')
     el.setAttribute('data-cl-pet-plate-scheme', theme)
     el.style.cssText = [
       'position:fixed', 'left:0', 'top:0', 'display:none',
@@ -101,7 +107,7 @@ export function createPlate(deps) {
       'pointer-events:none', 'user-select:none',
       'width:max-content',
       'max-width:min(' + PLATE_MAX_ROW_WIDTH + 'px,calc(100vw - 16px))',
-      'font-family:ui-monospace,"Cascadia Mono",Consolas,monospace',
+      'font-family:ui-monospace,"Cascadia Mono",Consolas,"Microsoft YaHei UI",monospace',
       'font-size:' + PLATE_FONT_SIZE + 'px',
       'line-height:' + PLATE_LINE_HEIGHT + 'px',
       'font-variant-numeric:tabular-nums',
@@ -114,14 +120,16 @@ export function createPlate(deps) {
       'border-radius:0',
       'clip-path:polygon(' + CHAMFER + 'px 0,calc(100% - ' + CHAMFER + 'px) 0,100% ' + CHAMFER + 'px,100% calc(100% - ' + CHAMFER + 'px),calc(100% - ' + CHAMFER + 'px) 100%,' + CHAMFER + 'px 100%,0 calc(100% - ' + CHAMFER + 'px),0 ' + CHAMFER + 'px)',
     ].join(';')
+    surface = document.createElement('div')
+    surface.style.cssText = 'clip-path:polygon(3px 0,calc(100% - 3px) 0,100% 3px,100% calc(100% - 3px),calc(100% - 3px) 100%,3px 100%,0 calc(100% - 3px),0 3px)'
+    boxEl.appendChild(surface)
     rowEl = document.createElement('div')
     rowEl.style.cssText = [
       'display:flex', 'flex-wrap:wrap', 'align-items:center',
       'column-gap:' + PLATE_GROUP_GAP + 'px', 'row-gap:0px',
       'padding:' + PLATE_PADDING_Y + 'px ' + PLATE_PADDING_X + 'px',
-      'clip-path:polygon(3px 0,calc(100% - 3px) 0,100% 3px,100% calc(100% - 3px),calc(100% - 3px) 100%,3px 100%,0 calc(100% - 3px),0 3px)',
     ].join(';')
-    boxEl.appendChild(rowEl)
+    surface.appendChild(rowEl)
     el.appendChild(boxEl)
     ;(container || document.body).appendChild(el)
     applyPalette()
@@ -133,7 +141,7 @@ export function createPlate(deps) {
     el.style.filter = 'drop-shadow(4px 4px 0 ' + palette.drop + ')'
     el.style.color = palette.text
     if (boxEl) boxEl.style.background = palette.border
-    if (rowEl) rowEl.style.background = palette.surface
+    if (surface) surface.style.background = palette.surface
   }
 
   function syncTheme() {
@@ -142,13 +150,20 @@ export function createPlate(deps) {
     theme = next
     palette = PALETTES[theme]
     applyPalette()
-    if (shouldPoll()) render(lastSample)
+    if (isVisible() && el?.style.display === 'block') render(lastSample)
   }
 
   function render(sample) {
     if (!el) return
-    var segments = buildSegments(sample, settings.plateMetrics)
-    el.style.display = segments.length ? 'block' : 'none'
+    var segments = shouldPoll() ? buildSegments(sample, settings.plateMetrics) : []
+    var hasTime = settings.schedulePlate || settings.pomodoroPlate
+    if (hasTime && !timePlate) {
+      timePlate = createTimePlate(surface, deps.togglePomodoro)
+    }
+    if (timePlate) timePlate.sync(settings, deps.pomodoro, palette.surface, segments.length > 0)
+    rowEl.style.display = segments.length ? 'flex' : 'none'
+    rowEl.style.justifyContent = hasTime ? 'center' : ''
+    el.style.display = hasTime || segments.length ? 'block' : 'none'
     var seen = {}
     for (var i = 0; i < segments.length; i++) {
       var seg = segments[i]
@@ -174,8 +189,13 @@ export function createPlate(deps) {
   }
 
   function verticalClearance() {
-    if (settings.plate !== true || settings.platePositionLocked !== true || !el || el.style.display !== 'block') return 0
+    if (settings.platePositionLocked !== true || !el || el.style.display !== 'block') return 0
     return el.offsetHeight ? el.offsetHeight + GAP : 0
+  }
+
+  function occupiedHeight(side) {
+    if (!el || el.style.display !== 'block' || (side === 'top') !== above) return 0
+    return el.offsetHeight + GAP + 6
   }
 
   function refreshPosition() {
@@ -202,6 +222,7 @@ export function createPlate(deps) {
       if (!wantsTop && top + h > window.innerHeight - 8) top = pet.pos.y - h - GAP
       top = Math.max(8, Math.min(top, window.innerHeight - h - 8))
     }
+    above = el.parentNode === host ? wantsTop : top < pet.pos.y
     var next = { left: Math.round(left), top: Math.round(top) }
     if (lastPos && lastPos.left === next.left && lastPos.top === next.top) return
     lastPos = next
@@ -209,13 +230,15 @@ export function createPlate(deps) {
     el.style.top = next.top + 'px'
   }
 
-  function shouldPoll() {
-    if (settings.plate !== true) return false
-    if (settings.plateMetrics?.length === 0) return false
+  function isVisible() {
     if (!running) return false
     if (document.hidden) return false
     try { if (document.documentElement.hasAttribute('data-dsh-idle-crt')) return false } catch (err) {}
     return true
+  }
+
+  function shouldPoll() {
+    return settings.plate === true && settings.plateMetrics?.length !== 0 && isVisible()
   }
 
   function show() {
@@ -245,6 +268,7 @@ export function createPlate(deps) {
 
   function stopTimer() {
     if (timer) { clearInterval(timer); timer = 0 }
+    if (clockTimer) { clearInterval(clockTimer); clockTimer = 0 }
   }
 
   function readSample() {
@@ -281,14 +305,25 @@ export function createPlate(deps) {
   }
 
   function sync() {
-    if (!shouldPoll()) {
+    const hardware = shouldPoll()
+    if (!isVisible() || !(hardware || settings.schedulePlate || settings.pomodoroPlate)) {
       abortInflight()
       stopTimer()
       hide()
       return
     }
     show()
-    if (!timer) {
+    if (settings.schedulePlate && !clockTimer) {
+      clockTimer = setInterval(() => timePlate.updateSchedule(settings), 1000)
+    } else if (!settings.schedulePlate && clockTimer) {
+      clearInterval(clockTimer)
+      clockTimer = 0
+    }
+    if (!hardware) {
+      abortInflight()
+      clearInterval(timer)
+      timer = 0
+    } else if (!timer) {
       timer = setInterval(poll, POLL_MS)
       poll()
     }
@@ -304,10 +339,13 @@ export function createPlate(deps) {
     }
     if (!themeObserver) {
       try {
-        themeObserver = new MutationObserver(syncTheme)
+        themeObserver = new MutationObserver(function (changes) {
+          if (changes.some(change => change.attributeName === 'data-dsh-idle-crt')) sync()
+          syncTheme()
+        })
         themeObserver.observe(document.documentElement, {
           attributes: true,
-          attributeFilter: ['style', 'class', 'data-theme', 'data-color-scheme', 'data-ds-theme-source'],
+          attributeFilter: ['style', 'class', 'data-theme', 'data-color-scheme', 'data-ds-theme-source', 'data-dsh-idle-crt'],
         })
       } catch (err) { themeObserver = null }
     }
@@ -351,12 +389,6 @@ export function createPlate(deps) {
   }
 
   function applySettings() {
-    if (!settings.plate) {
-      abortInflight()
-      stopTimer()
-      hide()
-      return
-    }
     if (running) sync()
   }
 
@@ -368,6 +400,8 @@ export function createPlate(deps) {
     if (el && el.parentNode) el.parentNode.removeChild(el)
     el = null
     boxEl = null
+    surface = null
+    timePlate = null
     rowEl = null
     segNodes = {}
     lastSample = null
@@ -377,7 +411,7 @@ export function createPlate(deps) {
   function debug() {
     return {
       active: !!(el && el.style.display === 'block'),
-      enabled: settings.plate === true,
+      enabled: !!(settings.plate || settings.schedulePlate || settings.pomodoroPlate),
       position: settings.platePosition || 'bottom',
       positionLocked: settings.platePositionLocked === true,
       theme: theme,
@@ -393,6 +427,10 @@ export function createPlate(deps) {
     resume: resume,
     follow: follow,
     verticalClearance: verticalClearance,
+    occupiedHeight: occupiedHeight,
+    updatePomodoro(view) {
+      if (timePlate && settings.pomodoroPlate && isVisible()) timePlate.updateTimer(view)
+    },
     applySettings: applySettings,
     dispose: dispose,
     debug: debug,

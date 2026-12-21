@@ -4,6 +4,7 @@
 import { PREFIX, SIZE_MIN, SIZE_MAX, BUBBLE_SCALE_MIN, BUBBLE_SCALE_MAX, SNAP_STRENGTH_MIN, SNAP_STRENGTH_MAX } from '../core/env.js'
 import { HAPPY_CHANCE } from '../anim/library.js'
 import { normalizePlateMetrics } from '../shared/protocol.js'
+import { normalizeSchedule, OFFWORK_RE } from '../shared/work-schedule.js'
 
 export function createState(deps) {
   var runtime = deps.runtime
@@ -43,6 +44,9 @@ export function createState(deps) {
     var prev = lastState
     lastState = s
     runtime.setSnapshot(s)
+    // 桌面副窗的本地服务在 /state 中同步 DSH 设置页改动。
+    if (s.config?.workSchedule) settings.workSchedule = normalizeSchedule(s.config.workSchedule, settings.workSchedule)
+    if (typeof s.config?.offwork === 'string' && OFFWORK_RE.test(s.config.offwork)) settings.offwork = s.config.offwork
 
     if (showApproval) {
       var approvals = Array.isArray(s.pendingApprovals) ? s.pendingApprovals : []
@@ -126,6 +130,8 @@ export function createState(deps) {
         if (!s) return
         if (s.mirror === 'auto' || s.mirror === 'always' || s.mirror === 'never') settings.mirror = s.mirror
         if (isFinite(Number(s.size))) settings.size = Math.min(SIZE_MAX, Math.max(SIZE_MIN, Number(s.size)))
+        if (typeof s.enabled === 'boolean') settings.enabled = s.enabled
+        if (typeof s.desktopWindow === 'boolean') settings.desktopWindow = s.desktopWindow
         if (typeof s.bubble === 'boolean') settings.bubble = s.bubble
         if (isFinite(Number(s.bubbleScale))) settings.bubbleScale = Math.min(BUBBLE_SCALE_MAX, Math.max(BUBBLE_SCALE_MIN, Number(s.bubbleScale)))
         if (typeof s.bubbleTiers === 'boolean') settings.bubbleTiers = s.bubbleTiers
@@ -141,9 +147,14 @@ export function createState(deps) {
         else if (isFinite(Number(s.idleChatterMs))) settings.idleChatterMinutes = Math.min(1440, Math.max(0, Number(s.idleChatterMs) / 60000))
         if (isFinite(Number(s.idleChatterChance))) settings.idleChatterChance = Math.min(1, Math.max(0, Number(s.idleChatterChance)))
         if (typeof s.plate === 'boolean') settings.plate = s.plate
+        if (typeof s.schedulePlate === 'boolean') settings.schedulePlate = s.schedulePlate
+        if (typeof s.pomodoroPlate === 'boolean') settings.pomodoroPlate = s.pomodoroPlate
         if (s.platePosition === 'top' || s.platePosition === 'bottom') settings.platePosition = s.platePosition
         if (typeof s.platePositionLocked === 'boolean') settings.platePositionLocked = s.platePositionLocked
         if (Array.isArray(s.plateMetrics)) settings.plateMetrics = normalizePlateMetrics(s.plateMetrics)
+        if (typeof s.bubbleClock === 'boolean') settings.bubbleClock = s.bubbleClock
+        if (typeof s.offwork === 'string' && OFFWORK_RE.test(s.offwork)) settings.offwork = s.offwork
+        settings.workSchedule = normalizeSchedule(s.workSchedule)
         if (s.dialogues && typeof s.dialogues === 'object') settings.dialogues = s.dialogues
         settings.hostLoaded = true
         layout()
@@ -152,6 +163,7 @@ export function createState(deps) {
         applyOpacity()
         if (applyPlate) applyPlate()
         if (isBubbleShown()) refreshBubble()
+        if (deps.applyEnabled) deps.applyEnabled()
         saveSettings(true)
       })
       .catch(function () {})

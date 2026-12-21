@@ -114,7 +114,7 @@ export function createDrag(deps) {
     if (window.__dshClosurePet.phase !== 'running') return
     // 只要出现新的按下，就说明用户有了新意图：撤销上次松手留下的 click 吞口
     swallowClick = false
-    if (insidePanel(e.target)) return
+    if (insidePanel(e.target) || e.target?.closest?.('[data-pet-interactive]')) return
     if (e.button !== 0) return
     if (!hitTest(e.clientX, e.clientY)) {
       if (panelIsOpen()) closePanel()
@@ -218,21 +218,24 @@ export function createDrag(deps) {
   listen(window, 'click', function (e) {
     if (!swallowClick) return
     swallowClick = false
-    if (insidePanel(e.target)) return
+    if (insidePanel(e.target) || e.target?.closest?.('[data-pet-interactive]')) return
     e.preventDefault()
     e.stopImmediatePropagation()
   }, true)
 
   listen(document, 'contextmenu', function (e) {
     if (window.__dshClosurePet.phase !== 'running') return
-    if (insidePanel(e.target)) return
+    if (insidePanel(e.target) || e.target?.closest?.('[data-pet-interactive]')) return
     if (!hitTest(e.clientX, e.clientY)) return
     e.preventDefault()
     openPanel()
   }, true)
 
   listen(document, 'keydown', function (e) {
-    if (e.key === 'Escape' && panelIsOpen()) closePanel()
+    if (e.key === 'Escape' && panelIsOpen()) {
+      if (deps.backPanel) deps.backPanel()
+      else closePanel()
+    }
   }, true)
 
   function dispose() {

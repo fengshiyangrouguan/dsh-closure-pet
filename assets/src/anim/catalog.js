@@ -100,6 +100,10 @@ export const EVENTS = {
     notice: new InteractNotice(),
   },
 
+  // 与到账事件共用已有片段，番茄钟单独处理声音和提示。
+  'focus-complete': { videos: ['Celebrate'], priority: 85, queue: false, fadeIn: 240 },
+  'break-complete': { videos: ['Happy'], priority: 85, queue: false, fadeIn: 240 },
+
   credited: {
     videos: ['Celebrate'],
     priority: 100,

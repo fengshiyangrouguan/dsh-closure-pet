@@ -140,6 +140,44 @@ test('气泡工厂：API 与初始隐藏', () => {
   assert.equal(bubble.isShown(), false)
 })
 
+test('番茄钟确认气泡在审核期间让位，恢复后不会被日常对话顶掉', t => {
+  const original = document.createElement
+  let button
+  document.createElement = tag => {
+    const el = original(tag)
+    if (tag === 'canvas') el.getContext = () => ({ measureText: () => ({ width: 80 }) })
+    if (tag === 'button') {
+      button = el
+      el.append = (...children) => { el.children = children }
+      el.addEventListener = (event, fn) => { el[event] = fn }
+      el.offsetWidth = 160
+      el.offsetHeight = 90
+    }
+    return el
+  }
+  const bubble = createBubble({ ...baseDeps, settings: { bubble: true, bubbleScale: 100 } })
+  t.after(() => { bubble.dispose(); document.createElement = original })
+  let confirmed = false
+  const req = { id: 'approval', tool: 'write', detail: 'sample.txt' }
+  const show = title => bubble.alarm({ title, body: '提醒' }, true, () => { confirmed = true })
+  show('专注完成')
+  assert.equal(button.style.display, 'block')
+  bubble.approval(req, 1)
+  assert.equal(button.style.display, 'none')
+  show('休息结束')
+  assert.equal(button.style.display, 'none')
+  bubble.approval(null, 0)
+  bubble.dialog('普通对话')
+  bubble.show('普通事件')
+  assert.equal(button.children[0].textContent, '休息结束')
+  assert.equal(button.style.display, 'block')
+  assert.equal(confirmed, false)
+  button.click()
+  assert.equal(confirmed, true)
+  assert.equal(bubble.isShown(), false)
+  assert.equal(button.style.display, 'none')
+})
+
 test('贴画工厂：show', () => {
   const sticker = createSticker(baseDeps)
   assert.equal(typeof sticker.show, 'function')

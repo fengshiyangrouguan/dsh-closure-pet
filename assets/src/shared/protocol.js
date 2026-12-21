@@ -7,6 +7,9 @@
 //
 // 该文件必须保持「纯数据 + 纯函数」：宿主直接 import，浏览器侧由 esbuild 打进 lib/client.js。
 
+import { OFFWORK_DEFAULT, OFFWORK_RE, normalizeSchedule } from './work-schedule.js'
+export { OFFWORK_DEFAULT, OFFWORK_RE }
+
 export const SCHEMA_VERSION = 1
 
 export const URL_PREFIX = '/dsh-closure'
@@ -76,6 +79,8 @@ export function normalizeDialogues(raw) {
 }
 
 export const SETTINGS_DEFAULTS = Object.freeze({
+  enabled: true,
+  desktopWindow: false,
   mirror: 'auto',
   size: 1,
   bubble: true,
@@ -96,9 +101,16 @@ export const SETTINGS_DEFAULTS = Object.freeze({
   idleChatterChance: IDLE_CHATTER_CHANCE_DEFAULT,
   // 硬件状态挂牌：默认关闭；位置默认在桌宠下方。
   plate: false,
+  schedulePlate: true,
+  pomodoroPlate: true,
   platePosition: 'bottom',
   platePositionLocked: false,
   plateMetrics: DEFAULT_PLATE_METRICS,
+  // 常规气泡：时间/日期/距下班倒计时 + 一句台词；关掉后退回余额账单
+  bubbleClock: true,
+  // 下班时间 'HH:MM'，用来算倒计时
+  offwork: OFFWORK_DEFAULT,
+  workSchedule: null,
   dialogues: {},
 })
 
@@ -113,6 +125,8 @@ export function normalizeSettings(raw, base) {
   const size = Number(raw.size)
   if (Number.isFinite(size)) out.size = Math.min(SIZE_MAX, Math.max(SIZE_MIN, size))
   if (typeof raw.bubble === 'boolean') out.bubble = raw.bubble
+  if (typeof raw.enabled === 'boolean') out.enabled = raw.enabled
+  if (typeof raw.desktopWindow === 'boolean') out.desktopWindow = raw.desktopWindow
   const bubbleScale = Number(raw.bubbleScale)
   if (Number.isFinite(bubbleScale)) {
     out.bubbleScale = Math.min(BUBBLE_SCALE_MAX, Math.max(BUBBLE_SCALE_MIN, bubbleScale))
@@ -138,9 +152,14 @@ export function normalizeSettings(raw, base) {
   const idleChatterChance = Number(raw.idleChatterChance)
   if (Number.isFinite(idleChatterChance)) out.idleChatterChance = Math.min(1, Math.max(0, idleChatterChance))
   if (typeof raw.plate === 'boolean') out.plate = raw.plate
+  if (typeof raw.schedulePlate === 'boolean') out.schedulePlate = raw.schedulePlate
+  if (typeof raw.pomodoroPlate === 'boolean') out.pomodoroPlate = raw.pomodoroPlate
   if (raw.platePosition === 'top' || raw.platePosition === 'bottom') out.platePosition = raw.platePosition
   if (typeof raw.platePositionLocked === 'boolean') out.platePositionLocked = raw.platePositionLocked
   if (Array.isArray(raw.plateMetrics)) out.plateMetrics = normalizePlateMetrics(raw.plateMetrics)
+  if (typeof raw.bubbleClock === 'boolean') out.bubbleClock = raw.bubbleClock
+  if (raw.offwork !== undefined && OFFWORK_RE.test(String(raw.offwork))) out.offwork = String(raw.offwork)
+  if (raw.workSchedule !== undefined) out.workSchedule = normalizeSchedule(raw.workSchedule, out.workSchedule)
   if (raw.dialogues && typeof raw.dialogues === 'object') {
     out.dialogues = { ...normalizeDialogues(out.dialogues), ...normalizeDialogues(raw.dialogues) }
   }

@@ -1,493 +1,228 @@
-// dsh-closure-pet — 设置面板（工厂）
-//
-// 依赖注入：settings / saveSettings / resolveFlip / layout / repositionForAnchor /
-// applyOpacity / hideBubble / audioEnsure / loadSounds / playSound / size / pet / resetPosition。
-// 面板 DOM 懒创建（第一次 open 时），关闭只是 display:none。
-
 import { SIZE_MIN, SIZE_MAX, BUBBLE_SCALE_MIN, BUBBLE_SCALE_MAX, SNAP_STRENGTH_MIN, SNAP_STRENGTH_MAX } from '../core/env.js'
 import { createPlateSettings } from './plate-settings.js'
+import { addPomodoroControls, addAlertControls } from './pomodoro-panel.js'
+import { el, button, controls, panelStyle } from './panel-controls.js'
+
+const icons = {
+  time: 'M9 2h6m-3 0v3m7 1 1.5-1.5M21 13a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 8v5l3 2',
+  alarm: 'M5 11a7 7 0 1 1 14 0l2 6H3l2-6M10 20q2 3 4 0M12 4V2',
+  plate: 'M3 5h18v13H3zM7 14v-3m5 3V8m5 6v-1M9 21h6',
+  look: 'M4 3h16v13H9l-5 5zM8 9h8m-8 3h5',
+  sound: 'M3 9h4l5-5v16l-5-5H3zM16 8q4 4 0 8m3-11q6 7 0 14',
+}
+
+// 两栏都能放下时优先靠右展开，边缘处将整组移入窗口。窄屏改为单页切换。
+export function menuLayout(x, y, size, home, detail, width, height) {
+  const gap = 8
+  const clamp = (n, max) => Math.max(gap, Math.min(Math.round(n), max - gap))
+  let left = clamp(x + (size.w - home.w) / 2, width - home.w)
+  let top = y - home.h - gap
+  if (top < gap) top = y + size.h + gap
+  top = clamp(top, height - home.h)
+  const single = !!detail && width < home.w + detail.w + gap * 3
+  let sideLeft = left
+  if (detail && !single) {
+    const roomRight = left + home.w + detail.w + 2 * gap <= width
+    const roomLeft = left >= detail.w + gap * 2
+    if (roomRight || (!roomLeft && x + size.w / 2 < width / 2)) {
+      left = Math.min(left, width - detail.w - home.w - gap * 2)
+      sideLeft = left + home.w + gap
+    } else {
+      left = Math.max(left, detail.w + gap * 2)
+      sideLeft = left - detail.w - gap
+    }
+  } else if (single) sideLeft = clamp(x + (size.w - detail.w) / 2, width - detail.w)
+  return { left, top, single, sideLeft, sideTop: clamp(top, height - (detail?.h || 0)) }
+}
 
 export function createPanel(deps) {
-  var settings = deps.settings
-  var saveSettings = deps.saveSettings
-  var resolveFlip = deps.resolveFlip
-  var layout = deps.layout
-  var repositionForAnchor = deps.repositionForAnchor
-  var applyOpacity = deps.applyOpacity
-  var hideBubble = deps.hideBubble
-  var refreshBubble = deps.refreshBubble
-  var audioEnsure = deps.audioEnsure
-  var loadSounds = deps.loadSounds
-  var playSound = deps.playSound
-  var size = deps.size
-  var pet = deps.pet
-  var resetPosition = deps.resetPosition
-  var applyPlate = deps.applyPlate
-  var plateSettings = createPlateSettings(settings, function () {
-    saveSettings(false)
-    if (applyPlate) applyPlate()
-  }, deps.readPlateSample, deps.getPlateSample)
-
-  // ————————————————————— 设置面板 —————————————————————
-  var panel = null
-  function panelIsOpen() { return !!(panel && panel.style.display === 'block') }
-
-  function buildPanel() {
-    panel = document.createElement('div')
-    panel.id = 'dsh-closure-pet-settings'
-    panel.style.cssText = [
-      'position:fixed', 'z-index:2147482003', 'display:none',
-      'pointer-events:auto', 'min-width:196px', 'padding:10px 12px',
-      'max-height:calc(100vh - 16px)', 'box-sizing:border-box', 'overflow-y:auto',
-      'border-radius:10px', 'font:12px/1.6 ui-sans-serif,system-ui,"Microsoft YaHei",sans-serif',
-      'background:rgba(26,28,36,.97)', 'color:#e7eaf3',
-      'border:1px solid rgba(255,255,255,.14)',
-      'box-shadow:0 10px 30px rgba(0,0,0,.45)',
-    ].join(';')
-
-    function row(label) {
-      var el = document.createElement('div')
-      el.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:10px;margin:4px 0'
-      var name = document.createElement('span')
-      name.textContent = label
-      name.style.cssText = 'color:#aab2c8'
-      el.appendChild(name)
-      panel.appendChild(el)
-      return el
-    }
-
-    // 镜像
-    var mirrorRow = row('镜像')
-    var segBox = document.createElement('span')
-    segBox.style.cssText = 'display:inline-flex;border:1px solid rgba(255,255,255,.18);border-radius:7px;overflow:hidden'
-    var mirrorButtons = {}
-    ;[['auto', '自动'], ['always', '始终'], ['never', '不镜像']].forEach(function (pair) {
-      var btn = document.createElement('button')
-      btn.textContent = pair[1]
-      btn.dataset.value = pair[0]
-      btn.style.cssText = 'padding:3px 9px;border:0;background:transparent;color:#cfd6e6;font:inherit;cursor:pointer'
-      btn.addEventListener('click', function () {
-        settings.mirror = pair[0]
-        saveSettings()
-        resolveFlip()
-        syncMirrorButtons()
-      })
-      mirrorButtons[pair[0]] = btn
-      segBox.appendChild(btn)
-    })
-    mirrorRow.appendChild(segBox)
-    function syncMirrorButtons() {
-      Object.keys(mirrorButtons).forEach(function (k) {
-        var on = settings.mirror === k
-        mirrorButtons[k].style.background = on ? 'rgba(125,134,255,.85)' : 'transparent'
-        mirrorButtons[k].style.color = on ? '#fff' : '#cfd6e6'
-      })
-    }
-
-    // 大小
-    var sizeRow = row('大小')
-    var sizeWrap = document.createElement('span')
-    sizeWrap.style.cssText = 'display:inline-flex;align-items:center;gap:8px'
-    var slider = document.createElement('input')
-    slider.type = 'range'
-    slider.min = String(SIZE_MIN)
-    slider.max = String(SIZE_MAX)
-    slider.step = '0.05'
-    slider.value = String(settings.size)
-    slider.style.cssText = 'width:96px;accent-color:#7d86ff;cursor:pointer'
-    var sizeText = document.createElement('span')
-    sizeText.style.cssText = 'width:34px;text-align:right;color:#cfd6e6'
-    sizeText.textContent = Math.round(settings.size * 100) + '%'
-    var saveTimer = 0
-    slider.addEventListener('input', function () {
-      settings.size = Math.min(SIZE_MAX, Math.max(SIZE_MIN, Number(slider.value) || 1))
-      sizeText.textContent = Math.round(settings.size * 100) + '%'
-      layout()
-      repositionForAnchor()
-      clearTimeout(saveTimer)
-      saveTimer = setTimeout(saveSettings, 250)
-    })
-    sizeWrap.appendChild(slider)
-    sizeWrap.appendChild(sizeText)
-    sizeRow.appendChild(sizeWrap)
-
-    // 边缘吸附强度（200% = 旧吸附范围，0% = 不吸附）
-    var snapRow = row('吸附强度')
-    var snapWrap = document.createElement('span')
-    snapWrap.style.cssText = 'display:inline-flex;align-items:center;gap:8px'
-    var snapSlider = document.createElement('input')
-    snapSlider.type = 'range'
-    snapSlider.min = String(SNAP_STRENGTH_MIN)
-    snapSlider.max = String(SNAP_STRENGTH_MAX)
-    snapSlider.step = '5'
-    snapSlider.value = String(settings.snapStrength)
-    snapSlider.style.cssText = 'width:96px;accent-color:#7d86ff;cursor:pointer'
-    var snapText = document.createElement('span')
-    snapText.style.cssText = 'width:38px;text-align:right;color:#cfd6e6'
-    snapText.textContent = Math.round(settings.snapStrength) + '%'
-    snapSlider.addEventListener('input', function () {
-      settings.snapStrength = Math.min(SNAP_STRENGTH_MAX, Math.max(SNAP_STRENGTH_MIN, Number(snapSlider.value) || 0))
-      snapText.textContent = Math.round(settings.snapStrength) + '%'
-      saveSettings(false)
-    })
-    snapWrap.appendChild(snapSlider)
-    snapWrap.appendChild(snapText)
-    snapRow.appendChild(snapWrap)
-
-    // 气泡大小（100% 为基准；50%–200%）
-    var bubbleScaleRow = row('气泡大小')
-    var bubbleScaleWrap = document.createElement('span')
-    bubbleScaleWrap.style.cssText = 'display:inline-flex;align-items:center;gap:8px'
-    var bubbleScaleSlider = document.createElement('input')
-    bubbleScaleSlider.type = 'range'
-    bubbleScaleSlider.min = String(BUBBLE_SCALE_MIN)
-    bubbleScaleSlider.max = String(BUBBLE_SCALE_MAX)
-    bubbleScaleSlider.step = '5'
-    bubbleScaleSlider.value = String(settings.bubbleScale)
-    bubbleScaleSlider.style.cssText = 'width:96px;accent-color:#7d86ff;cursor:pointer'
-    var bubbleScaleText = document.createElement('span')
-    bubbleScaleText.style.cssText = 'width:38px;text-align:right;color:#cfd6e6'
-    bubbleScaleText.textContent = Math.round(settings.bubbleScale) + '%'
-    bubbleScaleSlider.addEventListener('input', function () {
-      settings.bubbleScale = Math.min(BUBBLE_SCALE_MAX, Math.max(BUBBLE_SCALE_MIN, Number(bubbleScaleSlider.value) || 100))
-      bubbleScaleText.textContent = Math.round(settings.bubbleScale) + '%'
-      if (refreshBubble) refreshBubble()
-      saveSettings(false)
-    })
-    bubbleScaleWrap.appendChild(bubbleScaleSlider)
-    bubbleScaleWrap.appendChild(bubbleScaleText)
-    bubbleScaleRow.appendChild(bubbleScaleWrap)
-
-    // 分级排版开关：金额大、辅助信息小的多字号效果
-    var tiersRow = row('更多层次的字体视觉效果')
-    var tiersBtn = document.createElement('button')
-    tiersBtn.style.cssText = 'padding:3px 10px;border-radius:7px;border:1px solid rgba(255,255,255,.18);' +
-      'background:rgba(255,255,255,.06);color:#dfe4f0;font:inherit;cursor:pointer'
-    function syncTiersBtn() {
-      tiersBtn.textContent = settings.bubbleTiers ? '开' : '关'
-      tiersBtn.style.background = settings.bubbleTiers ? 'rgba(125,134,255,.85)' : 'rgba(255,255,255,.06)'
-      tiersBtn.style.color = settings.bubbleTiers ? '#fff' : '#dfe4f0'
-    }
-    tiersBtn.addEventListener('click', function () {
-      settings.bubbleTiers = !settings.bubbleTiers
-      syncTiersBtn()
-      saveSettings(true)
-      if (refreshBubble) refreshBubble()
-    })
-    syncTiersBtn()
-    tiersRow.appendChild(tiersBtn)
-
-    // 气泡开关
-    var bubbleRow = row('气泡')
-    var bubbleBtn = document.createElement('button')
-    bubbleBtn.style.cssText = 'padding:3px 10px;border-radius:7px;border:1px solid rgba(255,255,255,.18);' +
-      'background:rgba(255,255,255,.06);color:#dfe4f0;font:inherit;cursor:pointer'
-    function syncBubbleBtn() {
-      bubbleBtn.textContent = settings.bubble ? '开' : '关'
-      bubbleBtn.style.background = settings.bubble ? 'rgba(125,134,255,.85)' : 'rgba(255,255,255,.06)'
-      bubbleBtn.style.color = settings.bubble ? '#fff' : '#dfe4f0'
-    }
-    bubbleBtn.addEventListener('click', function () {
-      settings.bubble = !settings.bubble
-      syncBubbleBtn()
-      saveSettings(true)
-      if (!settings.bubble) hideBubble()
-    })
-    syncBubbleBtn()
-    bubbleRow.appendChild(bubbleBtn)
-
-    // 透明度
-    var opaRow = row('透明度')
-    var opaWrap = document.createElement('span')
-    opaWrap.style.cssText = 'display:inline-flex;align-items:center;gap:8px'
-    var opaSlider = document.createElement('input')
-    opaSlider.type = 'range'
-    opaSlider.min = '0.3'
-    opaSlider.max = '1'
-    opaSlider.step = '0.05'
-    opaSlider.value = String(settings.opacity)
-    opaSlider.style.cssText = 'width:96px;accent-color:#7d86ff;cursor:pointer'
-    var opaText = document.createElement('span')
-    opaText.style.cssText = 'width:38px;text-align:right;color:#cfd6e6'
-    opaText.textContent = Math.round(settings.opacity * 100) + '%'
-    opaSlider.addEventListener('input', function () {
-      settings.opacity = Math.min(1, Math.max(0.3, Number(opaSlider.value) || 1))
-      opaText.textContent = Math.round(settings.opacity * 100) + '%'
-      applyOpacity()
-      saveSettings(false)
-    })
-    opaWrap.appendChild(opaSlider)
-    opaWrap.appendChild(opaText)
-    opaRow.appendChild(opaWrap)
-
-    // 音效：开关 + 音量
-    var soundRow = row('音效')
-    var soundWrap = document.createElement('span')
-    soundWrap.style.cssText = 'display:inline-flex;align-items:center;gap:8px'
-    var soundBtn = document.createElement('button')
-    soundBtn.style.cssText = 'padding:3px 9px;border-radius:7px;border:1px solid rgba(255,255,255,.18);' +
-      'background:rgba(255,255,255,.06);color:#dfe4f0;font:inherit;cursor:pointer'
-    function syncSoundBtn() {
-      soundBtn.textContent = settings.sound ? '开' : '关'
-      soundBtn.style.background = settings.sound ? 'rgba(125,134,255,.85)' : 'rgba(255,255,255,.06)'
-      soundBtn.style.color = settings.sound ? '#fff' : '#dfe4f0'
-    }
-    soundBtn.addEventListener('click', function () {
-      settings.sound = !settings.sound
-      syncSoundBtn()
-      saveSettings(true)
-      if (settings.sound) { audioEnsure(); loadSounds(); playSound('click') }
-    })
-    syncSoundBtn()
-    var volSlider = document.createElement('input')
-    volSlider.type = 'range'
-    volSlider.min = '0'
-    volSlider.max = '1'
-    volSlider.step = '0.05'
-    volSlider.value = String(settings.volume)
-    volSlider.style.cssText = 'width:74px;accent-color:#7d86ff;cursor:pointer'
-    var volText = document.createElement('span')
-    volText.style.cssText = 'width:34px;text-align:right;color:#cfd6e6'
-    volText.textContent = Math.round(settings.volume * 100) + '%'
-    volSlider.addEventListener('input', function () {
-      settings.volume = Math.min(1, Math.max(0, Number(volSlider.value) || 0))
-      volText.textContent = Math.round(settings.volume * 100) + '%'
-      saveSettings(false)
-    })
-    volSlider.addEventListener('change', function () { if (settings.sound) { audioEnsure(); playSound('click') } })
-    soundWrap.appendChild(soundBtn)
-    soundWrap.appendChild(volSlider)
-    soundWrap.appendChild(volText)
-    soundRow.appendChild(soundWrap)
-
-    // 语音：独立开关与语言（不影响音效）
-    var voiceRow = row('语音')
-    var voiceBtn = document.createElement('button')
-    voiceBtn.style.cssText = 'padding:3px 10px;border-radius:7px;border:1px solid rgba(255,255,255,.18);' +
-      'background:rgba(255,255,255,.06);color:#dfe4f0;font:inherit;cursor:pointer'
-    function syncVoiceBtn() {
-      voiceBtn.textContent = settings.voice ? '开' : '关'
-      voiceBtn.style.background = settings.voice ? 'rgba(125,134,255,.85)' : 'rgba(255,255,255,.06)'
-      voiceBtn.style.color = settings.voice ? '#fff' : '#dfe4f0'
-    }
-    voiceBtn.addEventListener('click', function () {
-      settings.voice = !settings.voice
-      syncVoiceBtn()
-      saveSettings(true)
-    })
-    syncVoiceBtn()
-    voiceRow.appendChild(voiceBtn)
-
-    var voiceLangRow = row('语音语言')
-    var voiceLangBox = document.createElement('span')
-    voiceLangBox.style.cssText = 'display:inline-flex;border:1px solid rgba(255,255,255,.18);border-radius:7px;overflow:hidden'
-    var voiceLangButtons = {}
-    ;[['zh', '中文'], ['ja', '日语']].forEach(function (pair) {
-      var btn = document.createElement('button')
-      btn.textContent = pair[1]
-      btn.dataset.value = pair[0]
-      btn.style.cssText = 'padding:3px 9px;border:0;background:transparent;color:#cfd6e6;font:inherit;cursor:pointer'
-      btn.addEventListener('click', function () {
-        settings.voiceLang = pair[0]
-        saveSettings(true)
-        syncVoiceLang()
-      })
-      voiceLangButtons[pair[0]] = btn
-      voiceLangBox.appendChild(btn)
-    })
-    function syncVoiceLang() {
-      Object.keys(voiceLangButtons).forEach(function (k) {
-        var on = settings.voiceLang === k
-        voiceLangButtons[k].style.background = on ? 'rgba(125,134,255,.85)' : 'transparent'
-        voiceLangButtons[k].style.color = on ? '#fff' : '#cfd6e6'
-      })
-    }
-    syncVoiceLang()
-    voiceLangRow.appendChild(voiceLangBox)
-
-    // 语音音量独立于音效音量
-    var voiceVolRow = row('语音音量')
-    var voiceVolWrap = document.createElement('span')
-    voiceVolWrap.style.cssText = 'display:inline-flex;align-items:center;gap:8px'
-    var voiceVolSlider = document.createElement('input')
-    voiceVolSlider.type = 'range'
-    voiceVolSlider.min = '0'
-    voiceVolSlider.max = '1'
-    voiceVolSlider.step = '0.05'
-    voiceVolSlider.value = String(settings.voiceVolume === undefined ? 0.7 : settings.voiceVolume)
-    voiceVolSlider.style.cssText = 'width:74px;accent-color:#7d86ff;cursor:pointer'
-    var voiceVolText = document.createElement('span')
-    voiceVolText.style.cssText = 'width:34px;text-align:right;color:#cfd6e6'
-    function syncVoiceVolume() {
-      var v = settings.voiceVolume === undefined ? 0.7 : settings.voiceVolume
-      voiceVolSlider.value = String(v)
-      voiceVolText.textContent = Math.round(v * 100) + '%'
-    }
-    voiceVolSlider.addEventListener('input', function () {
-      settings.voiceVolume = Math.min(1, Math.max(0, Number(voiceVolSlider.value) || 0))
-      syncVoiceVolume()
-      saveSettings(false)
-    })
-    voiceVolSlider.addEventListener('change', function () { saveSettings(true) })
-    syncVoiceVolume()
-    voiceVolWrap.appendChild(voiceVolSlider)
-    voiceVolWrap.appendChild(voiceVolText)
-    voiceVolRow.appendChild(voiceVolWrap)
-
-    function plateToggle(label, key) {
-      var toggleRow = row(label)
-      var button = document.createElement('button')
-      button.setAttribute('aria-label', label)
-      button.style.cssText = 'padding:3px 10px;border-radius:7px;border:1px solid rgba(255,255,255,.18);font:inherit;cursor:pointer'
-      function sync() {
-        var on = settings[key] === true
-        button.textContent = on ? '开' : '关'
-        button.setAttribute('aria-pressed', String(on))
-        button.style.background = on ? 'rgba(125,134,255,.85)' : 'rgba(255,255,255,.06)'
-        button.style.color = on ? '#fff' : '#dfe4f0'
-      }
-      button.addEventListener('click', function () {
-        settings[key] = !settings[key]
-        sync()
-        saveSettings(true)
-        if (applyPlate) applyPlate()
-      })
-      sync()
-      toggleRow.appendChild(button)
-      return sync
-    }
-    var syncPlateBtn = plateToggle('硬件挂牌', 'plate')
-    var metricsRow = row('挂牌内容')
-    var metricsButton = document.createElement('button')
-    metricsButton.type = 'button'
-    metricsButton.textContent = '选择'
-    metricsButton.setAttribute('aria-label', '选择挂牌内容')
-    metricsButton.setAttribute('aria-controls', 'dsh-closure-pet-plate-settings')
-    metricsButton.setAttribute('aria-expanded', 'false')
-    metricsButton.style.cssText = 'padding:3px 10px;border-radius:7px;border:1px solid rgba(255,255,255,.18);background:rgba(125,134,255,.16);color:#dfe4f0;font:inherit;cursor:pointer'
-    metricsButton.addEventListener('click', function () { plateSettings.toggle(panel, metricsButton) })
-    metricsRow.appendChild(metricsButton)
-
-    var platePosRow = row('挂牌位置')
-    var platePosBox = document.createElement('span')
-    platePosBox.style.cssText = 'display:inline-flex;border:1px solid rgba(255,255,255,.18);border-radius:7px;overflow:hidden'
-    var platePosButtons = {}
-    ;[['bottom', '下方'], ['top', '上方']].forEach(function (pair) {
-      var btn = document.createElement('button')
-      btn.textContent = pair[1]
-      btn.style.cssText = 'padding:3px 9px;border:0;background:transparent;color:#cfd6e6;font:inherit;cursor:pointer'
-      btn.addEventListener('click', function () {
-        settings.platePosition = pair[0]
-        syncPlatePosition()
-        saveSettings(true)
-        if (applyPlate) applyPlate()
-      })
-      platePosButtons[pair[0]] = btn
-      platePosBox.appendChild(btn)
-    })
-    function syncPlatePosition() {
-      Object.keys(platePosButtons).forEach(function (key) {
-        var on = settings.platePosition === key
-        platePosButtons[key].style.background = on ? 'rgba(125,134,255,.85)' : 'transparent'
-        platePosButtons[key].style.color = on ? '#fff' : '#cfd6e6'
-      })
-    }
-    syncPlatePosition()
-    platePosRow.appendChild(platePosBox)
-
-    var syncPlatePositionLocked = plateToggle('固定挂牌位置', 'platePositionLocked')
-
-    // 操作
-    var actions = document.createElement('div')
-    actions.style.cssText = 'display:flex;gap:8px;margin-top:9px'
-    function action(label, fn) {
-      var b = document.createElement('button')
-      b.textContent = label
-      b.style.cssText = 'flex:1;padding:5px 8px;border-radius:7px;border:1px solid rgba(255,255,255,.18);' +
-        'background:rgba(255,255,255,.06);color:#dfe4f0;font:inherit;cursor:pointer'
-      b.addEventListener('click', fn)
-      actions.appendChild(b)
-    }
-    action('重置位置', function () { resetPosition() })
-    action('完成', function () { closePanel() })
-    panel.appendChild(actions)
-
-    document.body.appendChild(panel)
-    syncMirrorButtons()
-    syncTiersBtn()
-    return {
-      syncMirrorButtons: syncMirrorButtons,
-      syncTiersBtn: syncTiersBtn,
-      syncVoiceBtn: syncVoiceBtn,
-      syncVoiceLang: syncVoiceLang,
-      syncVoiceVolume: syncVoiceVolume,
-      syncPlateBtn: syncPlateBtn,
-      syncPlatePosition: syncPlatePosition,
-      syncPlatePositionLocked: syncPlatePositionLocked,
-      slider: slider,
-      sizeText: sizeText,
-      snapSlider: snapSlider,
-      snapText: snapText,
-      bubbleScaleSlider: bubbleScaleSlider,
-      bubbleScaleText: bubbleScaleText,
-    }
-  }
-
-  var panelApi = null
-  function openPanel() {
-    if (!panel) panelApi = buildPanel()
-    if (panelApi) {
-      panelApi.slider.value = String(settings.size)
-      panelApi.sizeText.textContent = Math.round(settings.size * 100) + '%'
-      panelApi.snapSlider.value = String(settings.snapStrength)
-      panelApi.snapText.textContent = Math.round(settings.snapStrength) + '%'
-      panelApi.bubbleScaleSlider.value = String(settings.bubbleScale)
-      panelApi.bubbleScaleText.textContent = Math.round(settings.bubbleScale) + '%'
-      panelApi.syncTiersBtn()
-      panelApi.syncMirrorButtons()
-      panelApi.syncVoiceBtn()
-      panelApi.syncVoiceLang()
-      panelApi.syncVoiceVolume()
-      panelApi.syncPlateBtn()
-      panelApi.syncPlatePosition()
-      panelApi.syncPlatePositionLocked()
-    }
-    panel.style.display = 'block'
-    reposition()
+  const { settings, pomodoro, alerts } = deps
+  const syncs = []
+  let home, detail, heading, backButton, current, metrics, updatePomodoro
+  let resizeObserver, picker
+  const isOpen = () => !!home && !home.hidden
+  function sync() {
+    for (const fn of syncs) fn()
+    if (updatePomodoro) updatePomodoro(pomodoro.snapshot())
   }
 
   function reposition() {
-    if (!panelIsOpen()) return
-    // 放在桌宠上方；下方放不下就放下方
-    var s = size()
-    var pw = panel.offsetWidth
-    var ph = panel.offsetHeight
-    var left = Math.min(Math.max(8, pet.pos.x + s.w / 2 - pw / 2), window.innerWidth - pw - 8)
-    var top = pet.pos.y - ph - 8
-    if (top < 8) top = Math.min(window.innerHeight - ph - 8, pet.pos.y + s.h + 8)
-    panel.style.left = Math.round(left) + 'px'
-    panel.style.top = Math.round(top) + 'px'
-    plateSettings.reposition()
+    if (!isOpen() || !deps.pet.pos) return
+    const measure = node => ({ w: node.offsetWidth, h: node.offsetHeight })
+    const { x, y } = deps.pet.pos
+    const pos = menuLayout(x, y, deps.size(), measure(home), current && measure(detail), window.innerWidth, window.innerHeight)
+    home.style.left = pos.left + 'px'
+    home.style.top = pos.top + 'px'
+    home.style.visibility = pos.single ? 'hidden' : ''
+    detail.style.left = pos.sideLeft + 'px'
+    detail.style.top = pos.sideTop + 'px'
   }
 
-  function closePanel() {
-    plateSettings.close()
-    if (panel) panel.style.display = 'none'
+  function select(item) {
+    if (current) {
+      picker.open = false
+      current.body.hidden = true
+      current.trigger.setAttribute('aria-expanded', 'false')
+    }
+    current = item
+    detail.hidden = !item
+    if (item) {
+      item.trigger.setAttribute('aria-expanded', 'true')
+      heading.textContent = item.title
+      item.body.hidden = false
+      detail.scrollTop = 0
+      sync()
+      reposition()
+      backButton.focus({ preventScroll: true })
+    } else reposition()
   }
 
-  function insidePanel(target) {
-    return !!(panel && target && panel.contains(target)) || plateSettings.contains(target)
+  function back() {
+    if (!current) return close()
+    const trigger = current.trigger
+    select(null)
+    trigger.focus({ preventScroll: true })
   }
 
-  function dispose() {
-    plateSettings.dispose()
-    if (panel && panel.parentNode) panel.parentNode.removeChild(panel)
-    panel = null
-    panelApi = null
+  function close() {
+    if (!home) return
+    home.hidden = true
+    select(null)
+  }
+
+  function build() {
+    home = el(document.body, 'section', 'cl-menu')
+    home.id = 'dsh-closure-pet-settings'
+    home.setAttribute('aria-label', '桌宠设置')
+    home.hidden = true
+    el(home, 'style', '', panelStyle)
+    detail = el(document.body, 'section', 'cl-menu cm-detail')
+    detail.id = 'dsh-closure-pet-panel'
+    detail.hidden = true
+    const header = el(detail, 'div', 'cm-line cm-header')
+    heading = el(header, 'strong')
+    heading.id = 'dsh-closure-pet-panel-title'
+    detail.setAttribute('aria-labelledby', heading.id)
+    backButton = button(header, '返回', back)
+    const quick = el(home, 'div')
+    const nav = el(home, 'div')
+    function page(id, title, summary) {
+      const body = el(detail, 'div')
+      body.hidden = true
+      body.id = 'dsh-closure-pet-menu-' + id
+      const trigger = button(nav, '', () => current?.body === body ? back() : select({ body, title, trigger }), 'cm-nav')
+      trigger.setAttribute('aria-label', title)
+      trigger.setAttribute('aria-controls', body.id)
+      trigger.setAttribute('aria-expanded', 'false')
+      trigger.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="' + icons[id] + '"/></svg>'
+      el(trigger, 'span', '', title)
+      const status = el(trigger, 'small')
+      syncs.push(() => { status.textContent = summary() })
+      return body
+    }
+
+    if (pomodoro) {
+      const time = page('time', '计时时长', () => Object.values(pomodoro.snapshot().durations).join(' / ') + ' 分')
+      updatePomodoro = addPomodoroControls(quick, time, deps, sync)
+      const alarm = page('alarm', '到点提醒', () => {
+        const count = alerts.activeCount()
+        return count ? count + ' 项开启' : '已关闭'
+      })
+      addAlertControls(alarm, deps, syncs, sync, close)
+      window.speechSynthesis?.addEventListener('voiceschanged', sync)
+    }
+
+    function previewSound() {
+      if (settings.sound) { deps.audioEnsure(); deps.loadSounds(); deps.playSound('click') }
+    }
+    const ui = controls(() => settings, (key, value, immediate = true) => {
+      // 用户修改日常声音或气泡时，保留原来的番茄钟偏好。
+      if (key === 'sound' || key === 'volume' || key === 'bubble') {
+        const pref = key === 'sound' ? 'bell' : key
+        alerts?.set(pref, alerts.options()[pref])
+      }
+      settings[key] = value
+      deps.saveSettings(immediate)
+      if (key === 'mirror') deps.resolveFlip()
+      if (key === 'size') { deps.layout(); deps.repositionForAnchor() }
+      if (key === 'opacity') deps.applyOpacity()
+      if (key.startsWith('bubble')) {
+        if (settings.bubble) deps.refreshBubble()
+        else deps.hideBubble()
+      }
+      if (key === 'sound') previewSound()
+      if (['plate', 'schedulePlate', 'pomodoroPlate', 'platePosition', 'platePositionLocked'].includes(key)) deps.applyPlate()
+      sync()
+    }, syncs)
+    const plate = page('plate', '挂牌显示', () => {
+      const count = [settings.schedulePlate, settings.pomodoroPlate, settings.plate].filter(Boolean).length
+      return count ? (settings.platePosition === 'top' ? '上方' : '下方') + ' · ' + count + ' 项' : '已关闭'
+    })
+    const items = el(plate, 'div', 'cm-group')
+    ui.toggle(items, '日程挂牌', 'schedulePlate')
+    ui.toggle(items, '番茄钟挂牌', 'pomodoroPlate')
+    ui.toggle(items, '硬件挂牌', 'plate')
+    ui.segment(plate, '挂牌位置', 'platePosition', [['bottom', '下方'], ['top', '上方']])
+    ui.toggle(plate, '固定挂牌位置', 'platePositionLocked')
+    picker = el(plate, 'details')
+    el(picker, 'summary', '', '选择硬件指标')
+    const grid = el(picker, 'div')
+    grid.id = 'dsh-closure-pet-plate-settings'
+    metrics = createPlateSettings(grid, settings, () => {
+      deps.saveSettings(false)
+      deps.applyPlate()
+    }, deps.readPlateSample, deps.getPlateSample, reposition)
+    picker.addEventListener('toggle', () => {
+      grid.hidden = !picker.open
+      if (picker.open) metrics.open()
+      reposition()
+    })
+    const look = page('look', '外观与气泡', () => Math.round(settings.size * 100) + '%')
+    ui.segment(look, '镜像', 'mirror', [['auto', '自动'], ['always', '始终'], ['never', '不镜像']])
+    ui.range(look, '大小', 'size', SIZE_MIN, SIZE_MAX)
+    ui.range(look, '透明度', 'opacity', 0.3, 1)
+    ui.range(look, '吸附强度', 'snapStrength', SNAP_STRENGTH_MIN, SNAP_STRENGTH_MAX, 5)
+    const bubble = el(look, 'div', 'cm-group')
+    ui.toggle(bubble, '日常气泡', 'bubble')
+    ui.segment(bubble, '气泡内容', 'bubbleClock', [[true, '日程'], [false, '账单']])
+    ui.range(bubble, '气泡大小', 'bubbleScale', BUBBLE_SCALE_MIN, BUBBLE_SCALE_MAX, 5)
+    ui.toggle(bubble, '分级字体', 'bubbleTiers')
+
+    const sound = page('sound', '声音与语音', () => [settings.sound && '音效', settings.voice && '语音'].filter(Boolean).join(' · ') || '已关闭')
+    const effects = el(sound, 'div', 'cm-group')
+    ui.toggle(effects, '音效', 'sound')
+    ui.range(effects, '音效音量', 'volume').addEventListener('change', previewSound)
+    const voice = el(sound, 'div', 'cm-group')
+    ui.toggle(voice, '角色语音', 'voice')
+    ui.segment(voice, '语音语言', 'voiceLang', [['zh', '中文'], ['ja', '日语']])
+    ui.range(voice, '语音音量', 'voiceVolume')
+    el(sound, 'div', 'cm-note', '番茄钟铃声和播报请在「到点提醒」中设置。')
+    const footer = el(home, 'div', 'cm-actions cm-footer')
+    button(footer, '重置位置', () => { deps.resetPosition(); reposition() })
+    button(footer, '完成', close, 'cm-primary')
+    resizeObserver = new ResizeObserver(reposition)
+    resizeObserver.observe(home)
+    resizeObserver.observe(detail)
+  }
+
+  function open() {
+    if (!home) build()
+    home.hidden = false
+    sync()
+    reposition()
   }
 
   return {
-    open: openPanel, close: closePanel, isOpen: panelIsOpen, contains: insidePanel,
-    reposition: reposition, updatePlateMetrics: plateSettings.update, dispose: dispose,
+    open, close, back, isOpen, reposition,
+    contains: target => !!(target && isOpen() && (home.contains(target) || detail.contains(target))),
+    updatePomodoro: view => updatePomodoro?.(view),
+    updatePlateMetrics: sample => { if (picker?.open && isOpen()) metrics.update(sample) },
+    dispose() {
+      resizeObserver?.disconnect()
+      window.speechSynthesis?.removeEventListener('voiceschanged', sync)
+      home?.remove()
+      detail?.remove()
+      home = detail = null
+    },
   }
 }

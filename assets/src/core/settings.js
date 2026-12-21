@@ -23,6 +23,7 @@ var saveTimer = 0
 export function saveSettings(immediate) {
   try {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify({
+      enabled: settings.enabled !== false,
       mirror: settings.mirror, size: settings.size,
       bubble: settings.bubble, bubbleScale: settings.bubbleScale, bubbleTiers: settings.bubbleTiers,
       snapStrength: settings.snapStrength,
@@ -33,9 +34,14 @@ export function saveSettings(immediate) {
       idleChatterMinutes: settings.idleChatterMinutes,
       idleChatterChance: settings.idleChatterChance,
       plate: settings.plate,
+      schedulePlate: settings.schedulePlate,
+      pomodoroPlate: settings.pomodoroPlate,
       platePosition: settings.platePosition,
       platePositionLocked: settings.platePositionLocked,
       plateMetrics: settings.plateMetrics,
+      bubbleClock: settings.bubbleClock !== false,
+      offwork: settings.offwork || '17:30',
+      workSchedule: settings.workSchedule,
       dialogues: settings.dialogues || {},
     }))
   } catch (err) {}
@@ -44,6 +50,7 @@ export function saveSettings(immediate) {
   var push = function () {
     try {
       var payload = {
+        enabled: settings.enabled !== false,
         mirror: settings.mirror, size: settings.size,
         bubble: settings.bubble, bubbleScale: settings.bubbleScale, bubbleTiers: settings.bubbleTiers,
         snapStrength: settings.snapStrength,
@@ -57,9 +64,14 @@ export function saveSettings(immediate) {
         payload.idleChatterMinutes = settings.idleChatterMinutes
         payload.idleChatterChance = settings.idleChatterChance
         payload.plate = settings.plate
+        payload.schedulePlate = settings.schedulePlate
+        payload.pomodoroPlate = settings.pomodoroPlate
         payload.platePosition = settings.platePosition
         payload.platePositionLocked = settings.platePositionLocked
         payload.plateMetrics = settings.plateMetrics
+        payload.bubbleClock = settings.bubbleClock !== false
+        payload.offwork = settings.offwork || '17:30'
+        // 每周作息只由设置页单独 PUT，避免副窗或右键面板回写过期排班。
         payload.dialogues = settings.dialogues || {}
       }
       fetch(PREFIX + '/config', {

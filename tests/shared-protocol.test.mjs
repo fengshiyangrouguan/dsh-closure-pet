@@ -16,10 +16,12 @@ test('协议版本与路径', () => {
 
 test('设置默认值', () => {
   assert.deepEqual({ ...SETTINGS_DEFAULTS }, {
+    enabled: true, desktopWindow: false, bubbleClock: true, offwork: '17:30', workSchedule: null,
     mirror: 'auto', size: 1, bubble: true, bubbleScale: 100, bubbleTiers: true, snapStrength: 200, opacity: 1, sound: true, volume: 0.7,
     voice: false, voiceLang: 'zh', voiceVolume: 0.7,
     lowThreshold: 10, idleChatterMinutes: 10, idleChatterChance: 0.5,
     plate: false, platePosition: 'bottom', platePositionLocked: false,
+    schedulePlate: true, pomodoroPlate: true,
     plateMetrics: ['cpuUsage', 'ramPercent', 'gpuUsage'], dialogues: {},
   })
   assert.ok(SIZE_MIN < SIZE_MAX)
@@ -32,13 +34,16 @@ test('normalizeSettings 接受合法字段', () => {
     voice: true, voiceLang: 'ja', voiceVolume: 0.4,
     lowThreshold: 25, idleChatterMinutes: 2, idleChatterChance: 0.5,
     plate: true, platePosition: 'top', platePositionLocked: true,
+    schedulePlate: false, pomodoroPlate: true,
     plateMetrics: ['gpuPower', 'cpuBusiest', 'gpuPower', 'invalid'], dialogues: { idle: ['你好'] },
   })
   assert.deepEqual(out, {
+    enabled: true, desktopWindow: false, bubbleClock: true, offwork: '17:30', workSchedule: null,
     mirror: 'always', size: 1.5, bubble: false, bubbleScale: 150, bubbleTiers: false, snapStrength: 200, opacity: 0.8, sound: false, volume: 0.1,
     voice: true, voiceLang: 'ja', voiceVolume: 0.4,
     lowThreshold: 25, idleChatterMinutes: 2, idleChatterChance: 0.5,
     plate: true, platePosition: 'top', platePositionLocked: true,
+    schedulePlate: false, pomodoroPlate: true,
     plateMetrics: ['cpuBusiest', 'gpuPower'], dialogues: { idle: ['你好'] },
   })
   assert.equal(normalizeSettings({ platePosition: 'left' }).platePosition, 'bottom')

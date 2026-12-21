@@ -1,6 +1,6 @@
 {
   "name": "dsh-closure-pet",
-  "version": "3.2.0",
+  "version": "3.4.2",
   "description": "可露希尔桌宠（基于游戏截图的二次创作）：透明动画、余额与花费提示",
   "type": "module",
   "main": "lib/index.js",
@@ -15,20 +15,15 @@
   "files": [
     "locale",
     "lib",
+    "runtime",
     "assets",
     "docs",
-    "tests",
     "icon.png",
     "cordis.patch.yml",
     "README.md",
     "NOTICE.md",
     "LICENSE"
   ],
-  "scripts": {
-    "build:client": "node tools/build-client.mjs",
-    "test": "node --test \"tests/*.test.mjs\"",
-    "check": "node --check lib/index.js && node --check assets/src/main.js && node --check assets/src/client-entry.js"
-  },
   "keywords": [
     "dsh-plugin",
     "desktop-pet",
@@ -59,7 +54,12 @@
   "license": "MIT",
   "author": "FSYRG",
   "devDependencies": {
-    "esbuild": "^0.28.2"
+    "esbuild": "0.25.0"
+  },
+  "scripts": {
+    "build:client": "node tools/build-client.mjs",
+    "build:desktop": "node tools/build-desktop.mjs",
+    "test": "node --test \"tests/*.test.mjs\"",
+    "check": "node --check lib/index.js && node --check assets/src/main.js && node --check assets/src/client-entry.js"
   }
 }
-
