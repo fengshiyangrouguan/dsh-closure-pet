@@ -503,7 +503,8 @@ STARTUP_DUE -> fire(peak ? 'peak_time' : 'valley_time')
   - `dialogues.thinkIdle`：Think_Idle 时的闲聊；
   - 触发入口是 `idleChatter` one-shot：绑定 `talk` 动画、优先级 0、不排队；`IdleChatterNotice` 按当前 base 选对应池并随机一条；
 - **事件对话池，按事件分列表**：
-  - `dialogues.credited`、`dialogues.peakTime`、`dialogues.valleyTime`、`dialogues.lowBalance`、`dialogues.turnInterrupted`、`dialogues.toolSuccess`、`dialogues.turnEnd`；
+  - `dialogues.credited`、`dialogues.peakTime`、`dialogues.valleyTime`、`dialogues.lowBalance`、`dialogues.turnInterrupted`、`dialogues.toolSuccess`；
+  - v3.6 起每轮正常完成由独立设置 `turnEndMessage`（单条可编辑提示语，支持 `&任务消耗金额&` 动态占位符）驱动 `turn-complete` 事件；旧的 `dialogues.turnEnd` 不再使用（数据保留）；
   - 工具失败固定显示“工具调用失败：工具名”，不开放文案配置；
   - 每个事件自己的 `notice` 类决定怎么取、怎么拼、怎么随机；
 - 默认文案来自 `assets/src/config/dialogues.json`，设置页直接读取并允许修改；

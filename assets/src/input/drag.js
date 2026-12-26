@@ -7,6 +7,10 @@
 
 import { DRAG_THRESHOLD_SQ } from '../core/env.js'
 
+export function isBubbleInteractionTarget(target) {
+  return !!(target && typeof target.closest === 'function' && target.closest('#dsh-closure-pet-bubble'))
+}
+
 export function createDrag(deps) {
   var hitTest = deps.hitTest
   var pet = deps.pet
@@ -114,7 +118,8 @@ export function createDrag(deps) {
     if (window.__dshClosurePet.phase !== 'running') return
     // 只要出现新的按下，就说明用户有了新意图：撤销上次松手留下的 click 吞口
     swallowClick = false
-    if (insidePanel(e.target) || e.target?.closest?.('[data-pet-interactive]')) return
+    // 固定气泡与桌宠重叠时，气泡/关闭按钮优先：不能被拖拽捕获吞掉点击。
+    if (insidePanel(e.target) || isBubbleInteractionTarget(e.target) || e.target?.closest?.('[data-pet-interactive]')) return
     if (e.button !== 0) return
     if (!hitTest(e.clientX, e.clientY)) {
       if (panelIsOpen()) closePanel()
@@ -225,7 +230,7 @@ export function createDrag(deps) {
 
   listen(document, 'contextmenu', function (e) {
     if (window.__dshClosurePet.phase !== 'running') return
-    if (insidePanel(e.target) || e.target?.closest?.('[data-pet-interactive]')) return
+    if (insidePanel(e.target) || isBubbleInteractionTarget(e.target) || e.target?.closest?.('[data-pet-interactive]')) return
     if (!hitTest(e.clientX, e.clientY)) return
     e.preventDefault()
     openPanel()

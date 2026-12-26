@@ -2,6 +2,9 @@
 // build(ctx) 只读上下文，可以查询余额/峰谷，也可以按 base 选对话池。
 
 import DEFAULT_DIALOGUES from '../config/dialogues.json' with { type: 'json' }
+import {
+  normalizeRechargePinPrompt, rollRechargePin, TURN_END_MESSAGE_DEFAULT, formatTurnEndMessage,
+} from '../shared/protocol.js'
 
 function pool(ctx, key, fallback) {
   const list = ctx && ctx.dialogues && ctx.dialogues[key]
@@ -83,6 +86,17 @@ export class ErrorNotice {
   }
 }
 
+/** 每轮工作任务正常结束：把提示语里的 &任务消耗金额& 替换为本轮实际花费。 */
+export class TurnCompleteNotice {
+  build(ctx) {
+    const spend = ctx && ctx.spend
+    const amount = ctx && ctx.turnEndAmount !== undefined ? Number(ctx.turnEndAmount) : Number(spend && spend.turnAmount)
+    const template = ctx && ctx.turnEndMessage !== undefined ? ctx.turnEndMessage : TURN_END_MESSAGE_DEFAULT
+    const text = formatTurnEndMessage(template, amount)
+    return text ? { text } : null
+  }
+}
+
 export class ToolFailNotice {
   build(ctx) {
     const name = ctx && ctx.lastFailName ? '：' + ctx.lastFailName : ''
@@ -92,6 +106,13 @@ export class ToolFailNotice {
 
 export class InteractNotice {
   build(ctx) {
+    // 充值余额彩蛋先于普通点击台词判定：命中后由气泡固定展示金额，直到点气泡收起。
+    const cur = current(ctx)
+    const pinCfg = ctx && ctx.rechargePin
+    if (pinCfg && rollRechargePin(pinCfg.chance, cur.balance)) {
+      const prompt = normalizeRechargePinPrompt(pinCfg.prompt)
+      return { pinRecharge: true, prompt, dialog: prompt, sound: 'click' }
+    }
     // 通用池 + 当前基础状态对应池；三种状态各有一份从闲时对话增量复制的池。
     const stateKey = ctx && ctx.base === 'sad' ? 'interactSadIdle'
       : ctx && ctx.base === 'think' ? 'interactThinkIdle'

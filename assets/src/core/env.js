@@ -18,12 +18,12 @@ export const DRAG_THRESHOLD_SQ = 9
 // 尺寸范围与共享协议放一起，避免宿主/前端各写一套 clamp
 import {
   SIZE_MIN, SIZE_MAX,
-  BUBBLE_SCALE_MIN, BUBBLE_SCALE_MAX,
+  BUBBLE_FONT_SIZE_MIN, BUBBLE_FONT_SIZE_MAX,
   SNAP_STRENGTH_MIN, SNAP_STRENGTH_MAX,
 } from '../shared/protocol.js'
 export {
   SIZE_MIN, SIZE_MAX,
-  BUBBLE_SCALE_MIN, BUBBLE_SCALE_MAX,
+  BUBBLE_FONT_SIZE_MIN, BUBBLE_FONT_SIZE_MAX,
   SNAP_STRENGTH_MIN, SNAP_STRENGTH_MAX,
 }
 export const BLEND_BACK = 0.35
@@ -45,4 +45,3 @@ export const log = function () {
 export const warn = function () {
   try { console.warn.apply(console, ['[closure-pet]'].concat([].slice.call(arguments))) } catch (e) {}
 }
-

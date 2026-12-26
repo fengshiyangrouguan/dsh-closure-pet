@@ -30,7 +30,13 @@ function writeState() {
 
 function keepOnTop() {
   if (!win || win.isDestroyed()) return
-  try { if (!win.isAlwaysOnTop()) win.setAlwaysOnTop(true, 'screen-saver') } catch (e) {}
+  try {
+    if (!win.isAlwaysOnTop()) win.setAlwaysOnTop(true, 'screen-saver')
+    // Windows 可能在桌面助手窗口仍带 TOPMOST 标志时，把它排到其他窗口后面；
+    // isAlwaysOnTop() 这时仍返回 true，所以不能只在标志丢失时才重新置顶。
+    // moveTop() 只调整 Z 序，不抢焦点；每次心跳都把桌宠重新提到最前。
+    win.moveTop()
+  } catch (e) {}
   try { if (!win.isVisible()) win.showInactive() } catch (e) {}
   try { win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true }) } catch (e) {}
 }

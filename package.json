@@ -1,7 +1,7 @@
 {
   "name": "dsh-closure-pet",
-  "version": "3.4.2",
-  "description": "可露希尔桌宠（基于游戏截图的二次创作）：透明动画、余额与花费提示",
+  "version": "3.9.1",
+  "description": "可露希尔桌宠（基于游戏截图的二次创作）：透明动画、字号自适应的像素气泡、可固定显示且可自定义的完成/审核提示、余额与花费提示",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
