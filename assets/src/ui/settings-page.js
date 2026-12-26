@@ -6,6 +6,8 @@ import { PREFIX } from '../core/env.js'
 import { SETTINGS_DEFAULTS } from '../shared/protocol.js'
 import { makeScheduleEditor } from './schedule-editor.js'
 
+import { makeManager } from './voice/manager.js'
+
 const STATE_GROUPS = [
   ['idle', '闲时随机'],
   ['sadIdle', '悲伤时随机'],
@@ -32,6 +34,7 @@ const INTERACT_GROUPS = [
 
 export function makeSettingsSection(React) {
   const h = React.createElement
+  const Manager = makeManager(React)
   const ScheduleEditor = makeScheduleEditor(React)
 
   function Field(props) {
@@ -117,7 +120,7 @@ export function makeSettingsSection(React) {
         h('strong', null, props.title),
         h('button', {
           type: 'button',
-          onClick: () => update(list.concat('')),
+          disabled: list.length >= 40, onClick: () => update(list.concat('')),
           style: { border: '1px solid var(--dsh-border, #bbb)', background: 'transparent', color: 'inherit', borderRadius: 6, cursor: 'pointer', padding: '2px 8px' },
         }, '+'),
       ),
@@ -130,8 +133,12 @@ export function makeSettingsSection(React) {
             next[i] = e.target.value
             update(next)
           },
-          style: { flex: 1, padding: '5px 8px', borderRadius: 6, border: '1px solid var(--dsh-border, #ccc)', background: 'transparent', color: 'inherit' },
+          maxLength: 200, style: { flex: 1, minWidth: 0, padding: '5px 8px', borderRadius: 6, border: '1px solid var(--dsh-border, #ccc)', background: 'transparent', color: 'inherit' },
         }),
+        h('button', {
+          type: 'button', disabled: !text.trim(), onClick: () => props.openVoice(text.trim().slice(0,200)),
+          style: { cursor:'pointer', background:'transparent', color:'inherit', border:'1px solid var(--dsh-border,#888)', borderRadius:4 },
+        }, '生成 AI 语音'),
         h('button', {
           type: 'button', onClick: () => update(list.filter((_, j) => j !== i)),
           style: { border: '1px solid var(--dsh-border, #bbb)', background: 'transparent', color: 'inherit', borderRadius: 6, cursor: 'pointer', padding: '2px 8px' },
@@ -141,6 +148,7 @@ export function makeSettingsSection(React) {
   }
 
   return function SettingsSection({ close }) {
+    const [voiceLine, setVoiceLine] = React.useState(null)
     const api = window.__dshClosurePet
     const [settings, setSettings] = React.useState(function () {
       const base = api && api.settings ? api.settings : {}
@@ -168,7 +176,7 @@ export function makeSettingsSection(React) {
       }, [])
     }
 
-    function patch(next) {
+    function patch(next, payload = next) {
       setSettings(Object.assign({}, settings, next))
       if (api && api.setSettings) {
         // 本地立即生效，但不要走旧的整包 saveSettings；由这里直接 PATCH 宿主配置，
@@ -178,14 +186,14 @@ export function makeSettingsSection(React) {
       fetch(PREFIX + '/config', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ settings: next }),
+        body: JSON.stringify({ settings: payload }),
       }).catch(function () {})
     }
 
     function patchDialogue(key, value) {
       const dialogues = Object.assign({}, settings.dialogues || {})
       dialogues[key] = value
-      patch({ dialogues: dialogues })
+      patch({ dialogues }, { dialogues: { [key]: value } })
     }
 
     if (!api) {
@@ -204,6 +212,9 @@ export function makeSettingsSection(React) {
         hint: '关掉后隐藏 DSH 窗口内的桌宠与气泡，保留设置',
       }),
       h(DesktopWindowField, null),
+      h('button', { type:'button', onClick:()=>setVoiceLine(''), style:{ background:'#203646', color:'#99ead6', border:'2px solid #55788a', padding:'7px 12px', cursor:'pointer' } }, '▤  语音工作台'),
+      h('p', {style:{fontSize:12,opacity:.72}}, '管理引擎、参考素材与已保存语音。下方每条台词均可单独选配声音。'),
+      voiceLine !== null && h(Manager,{initial:voiceLine, api, close:()=>setVoiceLine(null)}),
 
       h('h3', { style: { margin: '0 0 4px', fontSize: 16 } }, '气泡内容'),
       h(Toggle, {
@@ -231,7 +242,7 @@ export function makeSettingsSection(React) {
       h('h3', { style: { margin: '26px 0 4px', fontSize: 16 } }, '闲时对话池'),
       STATE_GROUPS.map(([key, title]) =>
         h(ListEditor, {
-          key: key, title: title,
+          key: key, title: title, openVoice: setVoiceLine,
           value: (settings.dialogues && settings.dialogues[key]) || [],
           onChange: (v) => patchDialogue(key, v),
         })),
@@ -240,7 +251,7 @@ export function makeSettingsSection(React) {
       h('p', { style: { margin: '0 0 8px', opacity: 0.62, fontSize: 12 } }, '每次点击从「通用池 + 当前状态池」中抽取；三种状态各有一份独立的闲时对话池。'),
       INTERACT_GROUPS.map(([key, title]) =>
         h(ListEditor, {
-          key: key, title: title,
+          key: key, title: title, openVoice: setVoiceLine,
           value: (settings.dialogues && settings.dialogues[key]) || [],
           onChange: (v) => patchDialogue(key, v),
         })),
@@ -248,7 +259,7 @@ export function makeSettingsSection(React) {
       h('h3', { style: { margin: '26px 0 4px', fontSize: 16 } }, '特殊事件对话池'),
       EVENT_GROUPS.map(([key, title]) =>
         h(ListEditor, {
-          key: key, title: title,
+          key: key, title: title, openVoice: setVoiceLine,
           value: (settings.dialogues && settings.dialogues[key]) || [],
           onChange: (v) => patchDialogue(key, v),
         })),

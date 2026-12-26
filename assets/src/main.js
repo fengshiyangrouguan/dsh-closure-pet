@@ -473,6 +473,7 @@ export function startPet(mountContainer, getPendingInteractions) {
           runtime.fire(name)
         },
         segments: function () { return [] },
+        refreshVoice: () => voice.refresh(),
         openPanel: openPanel,
         closePanel: closePanel,
         get settings() {
