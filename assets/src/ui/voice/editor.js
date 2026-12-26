@@ -109,6 +109,7 @@ export function makeEditor(React) {
           setError('')
         }),
       ),
+      h('small', null, '首尾停顿过长？点击「去首尾静音」自动调整选区，试听确认后再保存。'),
       error,
       row(
         button('取消', close, busy),

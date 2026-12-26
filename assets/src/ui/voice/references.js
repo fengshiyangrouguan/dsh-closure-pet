@@ -4,7 +4,7 @@ import { mono } from './waveform.js'
 export function makeReferences(React) {
   const { createElement: h, useState, useRef } = React
   const { button, row, player, language } = controls(React)
-  return function References({ refs, reload, run, busy, choose }) {
+  return function References({ refs, reload, run, busy, choose, dropZone }) {
     const [lang, setLang] = useState('zh'),
       [transcript, setTranscript] = useState(''),
       [allow, setAllow] = useState(false)
@@ -47,7 +47,9 @@ export function makeReferences(React) {
       if (busy) return
       setAllow(false)
       setFile(null)
-      if (files.length !== 1 || files[0].size > 16 * 1024 * 1024) {
+      const audio = files[0]
+      if (files.length !== 1 || audio.size > 16 * 1024 * 1024 ||
+          !(audio.type.startsWith('audio/') || /\.(wav|mp3|ogg|opus|flac|m4a|aac|webm)$/i.test(audio.name))) {
         setNotice('请一次选择一个不超过 16 MiB 的本地音频文件。')
         return
       }
@@ -115,16 +117,8 @@ export function makeReferences(React) {
       h(
         'div',
         {
-          onDragOver: (e) => {
-            e.preventDefault()
-            e.stopPropagation()
-            setDragging(true)
-          },
-          onDragLeave: () => setDragging(false),
-          onDrop: (e) => {
-            e.preventDefault()
-            e.stopPropagation()
-            pick(e.dataTransfer.files)
+          ref: (node) => {
+            dropZone.current = node ? { node, highlight: setDragging, pick } : null
           },
           style: {
             border: '2px dashed ' + (dragging ? '#81dfc8' : '#567085'),

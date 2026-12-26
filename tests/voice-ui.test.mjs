@@ -1,3 +1,4 @@
+import { guardVoiceDrag } from '../assets/src/ui/voice/drag.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -94,4 +95,43 @@ test('confirmed Japanese translation survives edits; rollback and removal match 
   db.remove('你好', 'ja')
   assert.equal(db.get('你好').textJa, undefined)
   assert.ok(db.get('你好').zh)
+})
+
+test('modal captures drag events, routes only zone drops and releases chat on cleanup', () => {
+  const win = new EventTarget()
+  const dialog = { open: true, ownerDocument: { defaultView: win } }
+  const node = { contains: target => target === node }
+  let highlighted = false, hostCalls = 0
+  const received = []
+  const zone = { current: { node, highlight: value => { highlighted = value }, pick: files => received.push(...files) } }
+  const release = guardVoiceDrag(dialog, zone)
+  const file = new File(['sample'], '任命助理.wav', { type: 'audio/wav' })
+  function drag(type, inside = false) {
+    const e = new Event(type, { cancelable: true, bubbles: true })
+    e.composedPath = () => inside ? [{}, node, dialog, win] : [dialog, win]
+    e.dataTransfer = { types: ['Files'], files: [file] }
+    win.dispatchEvent(e)
+    return e.defaultPrevented
+  }
+  const types = ['dragenter', 'dragover', 'dragleave', 'drop']
+  for (const type of types) {
+    win.addEventListener(type, () => hostCalls++)
+    assert.equal(drag(type), true)
+  }
+  assert.deepEqual(received, [])
+  drag('dragenter', true)
+  assert.equal(highlighted, true)
+  drag('dragleave', true)
+  assert.equal(highlighted, false)
+  drag('dragover', true)
+  assert.equal(highlighted, true)
+  drag('drop', true)
+  assert.equal(highlighted, false)
+  assert.deepEqual(received, [file])
+  zone.current = null
+  drag('drop')
+  assert.equal(hostCalls, 0)
+  release()
+  for (const type of types) assert.equal(drag(type), false)
+  assert.equal(hostCalls, 4)
 })

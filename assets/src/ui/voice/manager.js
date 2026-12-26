@@ -1,3 +1,4 @@
+import { guardVoiceDrag } from './drag.js'
 import { controls, langName, request } from './api.js'
 import { makeEditor } from './editor.js'
 import { makeReferences } from './references.js'
@@ -23,7 +24,7 @@ const style = `
 .cv-studio button{box-shadow:0 2px #0b1421;cursor:pointer}.cv-studio button:hover:not(:disabled),.cv-studio button.primary{color:#102d32;background:#81dfc8;border-color:#abf5e3}
 .cv-studio button:disabled{opacity:.5;cursor:default}.cv-studio article{border-top:1px dashed #556d82;padding:12px 0 2px;margin-top:10px}
 .cv-studio textarea,.cv-studio progress{width:100%;accent-color:#81dfc8}.cv-studio audio{max-width:100%;height:34px}.cv-studio input[type=range]{flex:1;accent-color:#ffc670}
-.cv-studio nav{margin-bottom:16px;border-bottom:2px solid #43586d;padding-bottom:10px}.cv-studio h4{margin:16px 0 4px}`
+.cv-studio .cv-tabs{background:#182332;box-shadow:none;margin-bottom:16px;border-bottom:2px solid #43586d;padding-bottom:10px}.cv-studio h4{margin:16px 0 4px}`
 
 export function makeManager(React) {
   const { createElement: h, useState, useRef, useEffect } = React
@@ -33,6 +34,7 @@ export function makeManager(React) {
     Installer = makeInstaller(React)
   return function Manager({ initial, close, api }) {
     const dialog = useRef(null)
+    const dropZone = useRef(null)
     const [tab, setTab] = useState(initial ? 'make' : 'engine')
     const [engine, setEngine] = useState({}),
       [refs, setRefs] = useState([]),
@@ -40,6 +42,7 @@ export function makeManager(React) {
     const [line, setLine] = useState(initial),
       [lang, setLang] = useState('zh'),
       [ja, setJa] = useState('')
+    const [verifiedId, setVerifiedId] = useState(null)
     const [refId, setRefId] = useState(''),
       [jobs, setJobs] = useState([]),
       [edit, setEdit] = useState(null)
@@ -75,6 +78,7 @@ export function makeManager(React) {
     useEffect(() => {
       const node = dialog.current
       node.showModal()
+      const releaseDrag = guardVoiceDrag(node, dropZone)
       let live = true
       Promise.all([loadEngine(), loadRefs(), loadClips()]).catch(error)
       try {
@@ -90,6 +94,7 @@ export function makeManager(React) {
       }
       return () => {
         live = false
+        releaseDrag()
         node.close()
       }
     }, [])
@@ -137,11 +142,39 @@ export function makeManager(React) {
       setMessage('')
       dialog.current.scrollTop = 0
     }
-    function generate(text, code, translation = '') {
+    function configure(text, code, translation = '') {
       setLine(text)
       setLang(code)
       setJa(translation)
       go('make')
+    }
+    function submit(textZh, code, textJa, referenceId, useTranscript) {
+      return run(async () => {
+        dialog.current.scrollTop = 0
+        if (engine.state !== 'ready') throw Error('引擎未就绪，请先查看引擎设置。')
+        if (!refs.some((r) => r.id === referenceId && r.lang === code)) {
+          configure(textZh, code, textJa)
+          throw Error('原参考素材不可用，请重新选择素材后生成。')
+        }
+        if (code === 'ja' && !textJa) throw Error('请先填写日文译文。')
+        setMessage('正在提交生成任务…')
+        const job = await request('jobs', 'POST', {
+          textZh, textJa, lang: code, referenceId, useTranscript, mock: engine.mock,
+        })
+        update(job)
+        setMessage('已提交新任务：' + langName(code) + ' · ' + textZh)
+      })
+    }
+    function submitCurrent() {
+      return submit(line, lang, ja.trim(), selected?.id, verifiedId === selected?.id)
+    }
+    function retryButton(job) {
+      const current = job.textZh === line && job.lang === lang
+      const pending = jobs.some((other) => active(other) && other.textZh === job.textZh && other.lang === job.lang)
+      return button(pending ? '生成中…' : '重新生成', () => current
+        ? submitCurrent()
+        : submit(job.textZh, job.lang, job.textJa || '', job.referenceId, job.useTranscript === true),
+      busy || pending)
     }
     function make() {
       return h(
@@ -159,6 +192,11 @@ export function makeManager(React) {
           ),
           button('导入素材', () => go('refs')),
         ),
+        selected && !engine.mock && h('label', null,
+          h('input', { type: 'checkbox', checked: verifiedId === selected.id,
+            onChange: (e) => setVerifiedId(e.target.checked ? selected.id : null) }),
+          ' 使用逐字稿（Zero-shot）：音字语言一致且逐字校对后勾选，语气更像角色；若是译文/跨语种请保持不勾选。',
+        ),
         h('textarea', {
           placeholder: '日文译文（生成日语时必填）',
           value: ja,
@@ -168,18 +206,7 @@ export function makeManager(React) {
         row(
           button(
             engine.mock ? '生成模拟测试音' : '生成 AI 语音',
-            () =>
-              run(async () => {
-                update(
-                  await request('jobs', 'POST', {
-                    textZh: line,
-                    textJa: ja.trim(),
-                    lang,
-                    referenceId: selected.id,
-                    mock: engine.mock,
-                  }),
-                )
-              }),
+            submitCurrent,
             busy || !line || !selected || engine.state !== 'ready' || (lang === 'ja' && !ja.trim()),
             'primary',
           ),
@@ -191,13 +218,13 @@ export function makeManager(React) {
           h(
             'article',
             { key: j.id },
-            row(h('strong', null, labels[j.state]), langName(j.lang), j.textZh),
+            row(h('strong', null, labels[j.state]), langName(j.lang) + ' · ' + j.textZh),
             j.textJa && h('p', null, j.textJa),
             j.error,
             active(j) && h('progress', { max: 100, value: j.progress }),
             row(
               j.state === 'candidate' && player(`jobs/${j.id}/audio`),
-              j.state === 'candidate' && button('重新生成', () => generate(j.textZh, j.lang, j.textJa)),
+              j.state === 'candidate' && retryButton(j),
               j.state === 'candidate' &&
                 button(
                   '确认保存并绑定',
@@ -215,7 +242,7 @@ export function makeManager(React) {
                     () => run(async () => update(await request('jobs/' + j.id, 'DELETE'))),
                     busy,
                   )
-                : button('重新生成', () => generate(j.textZh, j.lang, j.textJa)),
+                : retryButton(j),
             ),
           ),
         ),
@@ -248,7 +275,7 @@ export function makeManager(React) {
                 langName(code) + ' · ' + textZh,
                 row(
                   player('audio/' + clip.previous),
-                  button('重新生成', () => generate(textZh, code, entry.textJa)),
+                  button('重新生成…', () => configure(textZh, code, entry.textJa), busy),
                   button('编辑剪切', () => {
                     setMessage('')
                     setEdit(clip)
@@ -277,8 +304,8 @@ export function makeManager(React) {
       row(h('strong', { style: { flex: 1 } }, '▤  语音工作台'), button('关闭 ×', close, busy)),
       !edit &&
         h(
-          'nav',
-          { className: 'cv-row' },
+          'div',
+          { className: 'cv-row cv-tabs', role: 'group', 'aria-label': '语音工作台导航' },
           ...Object.entries(tabs).map(([key, label]) =>
             h(
               'button',
@@ -304,6 +331,7 @@ export function makeManager(React) {
               ? h(References, {
                   ...shared,
                   refs,
+                  dropZone,
                   reload: loadRefs,
                   choose: (r) => {
                     setLang(r.lang)
