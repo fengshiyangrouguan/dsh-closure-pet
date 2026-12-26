@@ -16,13 +16,18 @@ test('协议版本与路径', () => {
 
 test('设置默认值', () => {
   assert.deepEqual({ ...SETTINGS_DEFAULTS }, {
-    enabled: true, desktopWindow: false, bubbleClock: true, offwork: '17:30', workSchedule: null,
-    mirror: 'auto', size: 1, bubble: true, bubbleScale: 100, bubbleTiers: true, snapStrength: 200, opacity: 1, sound: true, volume: 0.7,
+    enabled: true, displayScope: 'window', mirror: 'auto', size: 1, bubble: true,
+    bubbleFontSize: 100, bubbleTiers: true,
+    turnEndMessage: '博士！工作完成了！一共消费&任务消耗金额&，欢迎下次光临哦~',
+    approvalPrompt: '博士！有文件需要您签字确认一下哦',
+    rechargePinChance: 0.05, rechargePinPrompt: '博士，这是你的充值余额！',
+    snapStrength: 200, opacity: 1, sound: true, volume: 0.7,
     voice: false, voiceLang: 'zh', voiceVolume: 0.7,
     lowThreshold: 10, idleChatterMinutes: 10, idleChatterChance: 0.5,
-    plate: false, platePosition: 'bottom', platePositionLocked: false,
-    schedulePlate: true, pomodoroPlate: true,
-    plateMetrics: ['cpuUsage', 'ramPercent', 'gpuUsage'], dialogues: {},
+    plate: false, schedulePlate: true, pomodoroPlate: true,
+    platePosition: 'bottom', platePositionLocked: false,
+    plateMetrics: ['cpuUsage', 'ramPercent', 'gpuUsage'], bubbleClock: true,
+    offwork: '17:30', workSchedule: null, dialogues: {},
   })
   assert.ok(SIZE_MIN < SIZE_MAX)
   assert.ok(OPACITY_MIN >= 0 && OPACITY_MIN < 1)
@@ -30,7 +35,10 @@ test('设置默认值', () => {
 
 test('normalizeSettings 接受合法字段', () => {
   const out = normalizeSettings({
-    mirror: 'always', size: 1.5, bubble: false, bubbleScale: 150, bubbleTiers: false, snapStrength: 200, opacity: 0.8, sound: false, volume: 0.1,
+    displayScope: 'desktop', mirror: 'always', size: 1.5, bubble: false,
+    bubbleFontSize: 88, bubbleTiers: false, turnEndMessage: '完成了', approvalPrompt: '请确认',
+    rechargePinChance: 0.35, rechargePinPrompt: '余额在此',
+    snapStrength: 200, opacity: 0.8, sound: false, volume: 0.1,
     voice: true, voiceLang: 'ja', voiceVolume: 0.4,
     lowThreshold: 25, idleChatterMinutes: 2, idleChatterChance: 0.5,
     plate: true, platePosition: 'top', platePositionLocked: true,
@@ -38,13 +46,16 @@ test('normalizeSettings 接受合法字段', () => {
     plateMetrics: ['gpuPower', 'cpuBusiest', 'gpuPower', 'invalid'], dialogues: { idle: ['你好'] },
   })
   assert.deepEqual(out, {
-    enabled: true, desktopWindow: false, bubbleClock: true, offwork: '17:30', workSchedule: null,
-    mirror: 'always', size: 1.5, bubble: false, bubbleScale: 150, bubbleTiers: false, snapStrength: 200, opacity: 0.8, sound: false, volume: 0.1,
+    enabled: true, displayScope: 'desktop', mirror: 'always', size: 1.5, bubble: false,
+    bubbleFontSize: 88, bubbleTiers: false, turnEndMessage: '完成了', approvalPrompt: '请确认',
+    rechargePinChance: 0.35, rechargePinPrompt: '余额在此',
+    snapStrength: 200, opacity: 0.8, sound: false, volume: 0.1,
     voice: true, voiceLang: 'ja', voiceVolume: 0.4,
     lowThreshold: 25, idleChatterMinutes: 2, idleChatterChance: 0.5,
     plate: true, platePosition: 'top', platePositionLocked: true,
     schedulePlate: false, pomodoroPlate: true,
-    plateMetrics: ['cpuBusiest', 'gpuPower'], dialogues: { idle: ['你好'] },
+    plateMetrics: ['cpuBusiest', 'gpuPower'], bubbleClock: true,
+    offwork: '17:30', workSchedule: null, dialogues: { idle: ['你好'] },
   })
   assert.equal(normalizeSettings({ platePosition: 'left' }).platePosition, 'bottom')
   assert.deepEqual(normalizeSettings({ plateMetrics: [] }).plateMetrics, [])
@@ -76,10 +87,16 @@ test('normalizeSettings 不修改入参', () => {
   assert.notEqual(out, base)
 })
 
-test('bubbleScale / bubbleTiers 归一化', () => {
-  assert.equal(normalizeSettings({ bubbleScale: 10 }).bubbleScale, 50)
-  assert.equal(normalizeSettings({ bubbleScale: 999 }).bubbleScale, 200)
-  assert.equal(normalizeSettings({ bubbleScale: 150 }).bubbleScale, 150)
+test('旧 bubbleScale 只迁移为字号，新边界与分级开关归一化', () => {
+  assert.equal(normalizeSettings({ bubbleScale: 10 }).bubbleFontSize, 50)
+  assert.equal(normalizeSettings({ bubbleScale: 999 }).bubbleFontSize, 100)
+  assert.equal(normalizeSettings({ bubbleScale: 150 }).bubbleFontSize, 100)
+  assert.equal(normalizeSettings({ bubbleScale: 150, bubbleFontSize: 67 }).bubbleFontSize, 67)
+  assert.equal(normalizeSettings({ bubbleFontSize: 73.6 }).bubbleFontSize, 74)
+  assert.equal(normalizeSettings({ bubbleFontSize: 10 }).bubbleFontSize, 50)
+  assert.equal('bubbleScale' in normalizeSettings({ bubbleScale: 150 }), false)
+  assert.equal(normalizeSettings({ rechargePinChance: 2 }).rechargePinChance, 1)
+  assert.equal(normalizeSettings({ rechargePinChance: -1 }).rechargePinChance, 0)
   assert.equal(normalizeSettings({ bubbleTiers: false }).bubbleTiers, false)
   assert.equal(normalizeSettings({ bubbleTiers: 'no' }).bubbleTiers, true)
 })

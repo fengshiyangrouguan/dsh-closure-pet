@@ -11,6 +11,7 @@ import {
   ToolFailNotice,
   InteractNotice,
   IdleChatterNotice,
+  TurnCompleteNotice,
 } from './notices.js'
 
 export const BASE_STATES = {
@@ -53,6 +54,15 @@ export const EVENTS = {
     queue: true,
     persistent: true,
     notice: null,
+  },
+
+  // 每轮工作任务正常结束：弹出可自定义的完成提示语，替换 &任务消耗金额& 为本轮花费。
+  // 优先级高于所有普通事件，确保不会因为 Talk / 点击等动画仍在播放而漏掉本轮结束提示。
+  'turn-complete': {
+    videos: ['Happy'],
+    priority: 110,
+    queue: false,
+    notice: new TurnCompleteNotice(),
   },
 
   'tool-fail': {

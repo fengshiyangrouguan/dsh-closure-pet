@@ -1,4 +1,5 @@
-import { SIZE_MIN, SIZE_MAX, BUBBLE_SCALE_MIN, BUBBLE_SCALE_MAX, SNAP_STRENGTH_MIN, SNAP_STRENGTH_MAX } from '../core/env.js'
+import { SIZE_MIN, SIZE_MAX, BUBBLE_FONT_SIZE_MIN, BUBBLE_FONT_SIZE_MAX, SNAP_STRENGTH_MIN, SNAP_STRENGTH_MAX } from '../core/env.js'
+import { BUBBLE_FONT_SIZE_PRESETS } from '../shared/protocol.js'
 import { createPlateSettings } from './plate-settings.js'
 import { addPomodoroControls, addAlertControls } from './pomodoro-panel.js'
 import { el, button, controls, panelStyle } from './panel-controls.js'
@@ -40,6 +41,7 @@ export function createPanel(deps) {
   const syncs = []
   let home, detail, heading, backButton, current, metrics, updatePomodoro
   let resizeObserver, picker
+  let appearanceDirty = false
   const isOpen = () => !!home && !home.hidden
   function sync() {
     for (const fn of syncs) fn()
@@ -135,7 +137,7 @@ export function createPanel(deps) {
     function previewSound() {
       if (settings.sound) { deps.audioEnsure(); deps.loadSounds(); deps.playSound('click') }
     }
-    const ui = controls(() => settings, (key, value, immediate = true) => {
+    function writeSetting(key, value, immediate = true) {
       // 用户修改日常声音或气泡时，保留原来的番茄钟偏好。
       if (key === 'sound' || key === 'volume' || key === 'bubble') {
         const pref = key === 'sound' ? 'bell' : key
@@ -151,9 +153,11 @@ export function createPanel(deps) {
         else deps.hideBubble()
       }
       if (key === 'sound') previewSound()
+      if (key === 'bubbleFontSize') appearanceDirty = true
       if (['plate', 'schedulePlate', 'pomodoroPlate', 'platePosition', 'platePositionLocked'].includes(key)) deps.applyPlate()
       sync()
-    }, syncs)
+    }
+    const ui = controls(() => settings, writeSetting, syncs)
     const plate = page('plate', '挂牌显示', () => {
       const count = [settings.schedulePlate, settings.pomodoroPlate, settings.plate].filter(Boolean).length
       return count ? (settings.platePosition === 'top' ? '上方' : '下方') + ' · ' + count + ' 项' : '已关闭'
@@ -185,7 +189,18 @@ export function createPanel(deps) {
     const bubble = el(look, 'div', 'cm-group')
     ui.toggle(bubble, '日常气泡', 'bubble')
     ui.segment(bubble, '气泡内容', 'bubbleClock', [[true, '日程'], [false, '账单']])
-    ui.range(bubble, '气泡大小', 'bubbleScale', BUBBLE_SCALE_MIN, BUBBLE_SCALE_MAX, 5)
+    const fontSlider = ui.range(bubble, '气泡字号', 'bubbleFontSize', BUBBLE_FONT_SIZE_MIN, BUBBLE_FONT_SIZE_MAX, 1)
+    syncs.push(() => fontSlider.setAttribute('aria-valuetext', settings.bubbleFontSize + '%'))
+    const levels = el(bubble, 'div', 'cm-line cm-row')
+    el(levels, 'span', '', '字号挡位')
+    const presets = el(levels, 'div', 'cm-seg')
+    for (const preset of BUBBLE_FONT_SIZE_PRESETS) {
+      const b = button(presets, preset.label, () => writeSetting('bubbleFontSize', preset.value))
+      b.dataset.value = String(preset.value)
+      b.setAttribute('aria-label', '气泡字号：' + preset.label + '（' + preset.value + '%）')
+      syncs.push(() => b.setAttribute('aria-pressed', String(settings.bubbleFontSize === preset.value)))
+    }
+    el(bubble, 'div', 'cm-note', '小 50% · 中 75% · 大 100%（默认上限），可逐 % 连续调整。气泡宽高、行距与内边距自动缩放，文字完整换行。')
     ui.toggle(bubble, '分级字体', 'bubbleTiers')
 
     const sound = page('sound', '声音与语音', () => [settings.sound && '音效', settings.voice && '语音'].filter(Boolean).join(' · ') || '已关闭')
@@ -199,7 +214,11 @@ export function createPanel(deps) {
     el(sound, 'div', 'cm-note', '番茄钟铃声和播报请在「到点提醒」中设置。')
     const footer = el(home, 'div', 'cm-actions cm-footer')
     button(footer, '重置位置', () => { deps.resetPosition(); reposition() })
-    button(footer, '完成', close, 'cm-primary')
+    button(footer, '完成', () => {
+      close()
+      if (appearanceDirty) deps.previewBubble?.()
+      appearanceDirty = false
+    }, 'cm-primary')
     resizeObserver = new ResizeObserver(reposition)
     resizeObserver.observe(home)
     resizeObserver.observe(detail)
@@ -213,7 +232,7 @@ export function createPanel(deps) {
   }
 
   return {
-    open, close, back, isOpen, reposition,
+    open, close, back, isOpen, reposition, syncFromSettings: sync,
     contains: target => !!(target && isOpen() && (home.contains(target) || detail.contains(target))),
     updatePomodoro: view => updatePomodoro?.(view),
     updatePlateMetrics: sample => { if (picker?.open && isOpen()) metrics.update(sample) },
