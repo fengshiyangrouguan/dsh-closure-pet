@@ -232,3 +232,16 @@ test('HTTP rejects cross-site, foreign or missing Origin, Host, traversal, paths
   assert.equal((await call('jobs', 'POST', { x: 'x'.repeat(18000) })).status, 413)
   assert.equal((await (await call('references', 'POST', { source: 'prts' })).json()).error, 'PRTS_MANUAL_IMPORT_REQUIRED')
 })
+
+test('generation uses audio only unless the user confirms a matching transcript', async t => {
+  const modes = []
+  const { jobs, input } = queue(t, { adapter: async job => {
+    modes.push(job.useTranscript)
+    return wav
+  } })
+  assert.throws(() => jobs.enqueue({ ...input, useTranscript: 'false' }), /INVALID_MODE/)
+  jobs.enqueue(input)
+  const last = jobs.enqueue({ ...input, useTranscript: true })
+  await until(() => jobs.status(last.id).state === 'candidate')
+  assert.deepEqual(modes, [false, true])
+})

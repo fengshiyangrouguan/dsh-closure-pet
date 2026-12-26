@@ -10,6 +10,7 @@ foreach($k in 'CONDA_PKGS_DIRS','PIP_CACHE_DIR','MODELSCOPE_CACHE','HF_HOME','TO
 }
 $env:PYTHONNOUSERSITE='1'
 $env:PYTHONUTF8='1'
+$env:PYTHONIOENCODING='utf-8'
 function RunCV { & $conda run --no-capture-output -p $prefix @args; if($LASTEXITCODE){throw "conda run failed: $LASTEXITCODE"} }
 $env:HF_HUB_OFFLINE='1'
 $env:TRANSFORMERS_OFFLINE='1'

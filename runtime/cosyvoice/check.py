@@ -37,4 +37,3 @@ def load(device='cuda', fp16=False):
 
 if __name__ == '__main__':
     load('cpu' if '--cpu' in sys.argv else 'cuda', '--fp16' in sys.argv)
-
