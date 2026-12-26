@@ -102,7 +102,7 @@ function startServer(hooks) {
         if (req.headers.host !== local || (req.headers.origin && req.headers.origin !== 'http://' + local)) {
           res.statusCode = 403; return res.end()
         }
-        if (!voice) voice = (await import('../../lib/voice/http.js')).voiceHandler(C.DSH_HOME)
+        if (!voice) voice = (await import('../../lib/voice/http.js')).voiceHandler(C.DSH_HOME, { readOnly: true })
         return await voice(req, res)
       }
       if (p === C.PREFIX + '/ping') { const addr = server.address(); return sendJson(res, 200, { ok: true, plugin: 'dsh-closure-pet', mode: 'desktop', pid: process.pid, port: addr ? addr.port : 0 }) }

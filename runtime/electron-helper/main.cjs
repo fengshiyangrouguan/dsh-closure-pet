@@ -1,5 +1,5 @@
 'use strict'
-const { app, BrowserWindow, screen, ipcMain, Notification } = require('electron')
+const { app, BrowserWindow, screen, ipcMain, dialog, Notification } = require('electron')
 const fs = require('node:fs')
 const C = require('./paths.cjs')
 const { startServer } = require('./server.cjs')
@@ -19,6 +19,18 @@ let win = null
 let server = null
 let topTimer = null
 let actualPort = 0
+
+ipcMain.handle('pet-voice-directory', async event => {
+  const trusted = () => win && !win.isDestroyed() && event.sender === win.webContents &&
+    event.senderFrame === win.webContents.mainFrame && event.senderFrame.url === 'http://127.0.0.1:' + actualPort + '/'
+  if (!trusted()) return null
+  const result = await dialog.showOpenDialog(win, { title: '选择语音引擎安装父目录（模拟）', properties: ['openDirectory'] })
+  if (result.canceled || result.filePaths.length !== 1 || !trusted()) return null
+  try {
+    const { issueDirectory } = await import('../../lib/voice/engine.js')
+    return issueDirectory(C.DSH_HOME, result.filePaths[0])
+  } catch { return null }
+})
 
 function clearState() { try { fs.unlinkSync(C.STATE_FILE) } catch (e) {} }
 function writeState() {

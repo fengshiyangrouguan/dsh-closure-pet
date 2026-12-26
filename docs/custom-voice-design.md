@@ -56,3 +56,11 @@ def inference_zero_shot(self, tts_text, prompt_text, prompt_speech_16k, zero_sho
 Windows x64 独立 Conda Python 3.10（上游示例，非声明的最低版本）；[依赖](https://github.com/QwenAudio/CosyVoice/blob/v2.0/requirements.txt) torch/torchaudio 同为 2.3.1，匹配 CPU 或 CUDA 构建；Windows onnxruntime 1.18.0，不安装 Linux 专用推理组件。先验证 CPU，再测 CUDA。使用 wetext 0.0.4，不装 Linux ttsfrd wheel；pynini 非此固定版直接依赖，不照搬旧教程编译 OpenFst。load_wav 指定 soundfile，先验证 WAV 解码与重采样；上游 SoX 指令针对 Linux，Windows 不直接套用。仅额外格式转码需要时探测 FFmpeg 可执行文件与 DLL，不把它当作基础播放前提。
 
 [PRTS 角色页](https://prts.wiki/w/可露希尔) 指向[语音记录](https://prts.wiki/w/可露希尔/语音记录)，可见中文台词。公开页面说明可播放、下载各语言并查看原文；本机直接请求返回 403，无法据此断言登录要求、具体防护、媒体格式或日文逐句映射。未下载音频。自动导入暂不启用；后续只按允许的公开接口，以条目 ID + 语言绑定音频和逐字稿，核对 MIME 与实际解码，不按数组顺序猜测。遇拒绝停止，不规避限制。保底为用户导入有权使用的本地参考音频和对应语言逐字稿，人工试听确认。
+
+## P1-A / P1-B：Mock 联调补充（优先于上面的规划）
+
+- 管理 JSON 请求发给 DSH 宿主，写入需本机 Host、对应 Origin 和同源 Fetch Metadata（如有）；仅副窗只读播放接口不参与管理。Electron 主窗口调用 `__petDesktop.selectVoiceDirectory()` 返回一次性 ticket，2 分钟有效，后一次选择覆盖前一次。由调用者把 ticket 交给宿主安装接口；本轮无跨窗 UI。POST engine/install JSON `{ticket,consent:true,mock:true}`；状态用 GET engine 轮询，不接收路径。取消异步生效；failed/paused 可 retry，卸载失败重发 DELETE。状态文件 `$DSH_HOME/.voice-engine.json`，引擎子目录只接受新建，卸载仅移除登记的标记文件，遇未知内容停止。
+- `runner(stage,{root,signal,partial})` 为受信的可注入步骤；必须响应 abort 并释放资源。阶段顺序见上，preflight 每次重跑，其他阶段检查标记再跳过。partial 是本次暂存，非下载缓存。仅阶段级恢复；真实文件校验、字节续传、依赖安装和子进程终止留给 P1-C。预检 30 GiB 磁盘和 8 GiB 空闲内存仅是工程预警值。
+- POST references 用 multipart：audio、lang、transcript、consent=true；GET references；GET references/:id/audio；DELETE references JSON `{id}`。JSON `{source:"prts"}` 返回 422 PRTS_MANUAL_IMPORT_REQUIRED。上传仅接受标准 44 字节头单声道 PCM16 WAV，8–48 kHz、10 ms–120 秒、最大 8 MiB，其他请求体/额外开销上限 16 KiB。
+- POST jobs 在 ready 后使用上述双语字段并加 `mock:true`。adapter 接收任务、reference、audio、signal、progress，返回 WAV Buffer。默认生成 500 ms 测试音，非人声。GET jobs/:id、GET jobs/:id/audio、DELETE jobs/:id。串行队列最多 16 条，超时默认 60 秒；取消后等待协作清理，100 ms 后放弃无响应结果。真实适配器必须主动终止计算。候选只驻留进程内存，后续入队清理超过 15 分钟的非活动任务，重启丢弃。
+- PUT clips JSON `{jobId}` 确认候选；或 multipart `{textZh,lang,audio,previous}` 保存编辑结果。DELETE clips、POST clips/rollback 使用 JSON `{textZh,lang,previous}`。previous 为当前该语言文件名，首次创建省略；冲突 409。保存后调用 `voice.refresh()`。错误体 `{error:代码}`，宿主层拦截除外。
