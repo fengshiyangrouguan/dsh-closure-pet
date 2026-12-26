@@ -87,6 +87,7 @@ test('apply() 注册事件与全部路由', async (t) => {
     'exact /dsh-closure/desktop/start',
     'exact /dsh-closure/desktop/stop',
     'exact /dsh-closure/hardware',
+    'prefix /dsh-closure/voice',
     'prefix /dsh-closure/assets',
   ])
 

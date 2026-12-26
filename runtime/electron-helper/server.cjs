@@ -91,11 +91,20 @@ function handleConfigPut(req, res) {
 function startServer(hooks) {
   const onReady = hooks && hooks.onReady
   const onQuit = hooks && hooks.onQuit
-  const server = http.createServer(function (req, res) {
+  let voice
+  const server = http.createServer(async function (req, res) {
     try {
       const u = new URL(req.url, 'http://127.0.0.1')
       const p = decodeURIComponent(u.pathname)
       const method = (req.method || 'GET').toUpperCase()
+      if (p.startsWith(C.PREFIX + '/voice/')) {
+        const local = '127.0.0.1:' + server.address().port
+        if (req.headers.host !== local || (req.headers.origin && req.headers.origin !== 'http://' + local)) {
+          res.statusCode = 403; return res.end()
+        }
+        if (!voice) voice = (await import('../../lib/voice/http.js')).voiceHandler(C.DSH_HOME)
+        return await voice(req, res)
+      }
       if (p === C.PREFIX + '/ping') { const addr = server.address(); return sendJson(res, 200, { ok: true, plugin: 'dsh-closure-pet', mode: 'desktop', pid: process.pid, port: addr ? addr.port : 0 }) }
       if (p === C.PREFIX + '/state') return sendJson(res, 200, C.idleState())
       if (p === C.PREFIX + '/hardware') {
