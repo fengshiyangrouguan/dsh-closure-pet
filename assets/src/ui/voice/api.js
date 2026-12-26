@@ -17,7 +17,10 @@ export async function request(path, method = 'GET', data) {
   const response = await fetch(base + path, {
     method,
     cache: 'no-store',
-    headers: !form && data ? { 'Content-Type': 'application/json' } : {},
+    headers: {
+      ...(method !== 'GET' && { 'X-DSH-Voice': '1' }),
+      ...(!form && data && { 'Content-Type': 'application/json' }),
+    },
     body: form ? data : JSON.stringify(data),
   })
   const result = await response.json().catch(() => null)
@@ -44,7 +47,7 @@ export function controls({ createElement: h }) {
         key: path,
         src: base + path,
         controls: true,
-        preload: 'none',
+        preload: path.startsWith('jobs/') ? 'metadata' : 'none',
         onPlay: (e) =>
           e.target
             .closest('dialog')

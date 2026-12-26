@@ -163,9 +163,9 @@ test('candidate requires confirmation, rejects stale save, preserves other langu
   storage.rollback(input.textZh, 'zh')
   assert.deepEqual(await storage.audio(storage.get(input.textZh).zh), original)
 })
-async function httpSetup(t) {
+async function httpSetup(t, allowDesktopForward = false) {
   const { home } = setup(t)
-  const server = http.createServer(voiceHandler(home, { inspect }))
+  const server = http.createServer(voiceHandler(home, { inspect, allowDesktopForward }))
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   t.after(() => server.close())
   const origin = 'http://127.0.0.1:' + server.address().port
@@ -202,7 +202,23 @@ test('HTTP installer ticket, retry/cancel, references, candidate preview, confir
   const submit = async () => (await (await call('jobs', 'POST', { ...key, mock: true, textJa: 'こんにちは', referenceId: ref.id })).json()).id
   const jobId = await submit()
   assert.equal((await (await call('jobs/' + jobId)).json()).state, 'candidate')
-  assert.deepEqual(Buffer.from(await (await call(`jobs/${jobId}/audio`)).arrayBuffer()), wav)
+  const preview = (range) => call('jobs/' + jobId + '/audio', 'GET', undefined, range ? { range } : {})
+  const full = await preview()
+  assert.equal(full.status, 200)
+  assert.equal(full.headers.get('accept-ranges'), 'bytes')
+  assert.equal(full.headers.get('content-length'), String(wav.length))
+  assert.deepEqual(Buffer.from(await full.arrayBuffer()), wav)
+  for (const [range, start, end] of [['bytes=0-43', 0, 43], ['bytes=44-', 44, wav.length - 1],
+    ['bytes=-4', wav.length - 4, wav.length - 1]]) {
+    const part = await preview(range)
+    assert.equal(part.status, 206)
+    assert.equal(part.headers.get('content-range'), 'bytes ' + start + '-' + end + '/' + wav.length)
+    assert.equal(part.headers.get('content-length'), String(end - start + 1))
+    assert.deepEqual(Buffer.from(await part.arrayBuffer()), wav.subarray(start, end + 1))
+  }
+  const beyond = await preview('bytes=' + wav.length + '-')
+  assert.equal(beyond.status, 416)
+  assert.equal(beyond.headers.get('content-range'), 'bytes */' + wav.length)
   assert.deepEqual(await (await call('manifest.json')).json(), {})
   assert.equal((await call('clips', 'PUT', { jobId })).status, 200)
   const current = async () => (await (await call('manifest.json')).json()).你好.ja
@@ -231,6 +247,26 @@ test('HTTP rejects cross-site, foreign or missing Origin, Host, traversal, paths
   assert.equal((await call('engine/install', 'POST', { path: 'D:\\' })).status, 400)
   assert.equal((await call('jobs', 'POST', { x: 'x'.repeat(18000) })).status, 413)
   assert.equal((await (await call('references', 'POST', { source: 'prts' })).json()).error, 'PRTS_MANUAL_IMPORT_REQUIRED')
+})
+
+test('DSH Desktop forwarded writes: host cookie, no Origin or Fetch-Site, explicit workbench header', async t => {
+  const { origin } = await httpSetup(t, true)
+  const headers = { cookie: 'desktop=test', 'x-dsh-voice': '1' }
+  const send = (route, method, body, extra = headers) => fetch(origin + voiceBase + route, { method, body, headers: extra })
+  const ref = await send('references', 'POST', upload({ consent: 'true', lang: 'zh', transcript: '任命助理' }))
+  assert.equal(ref.status, 201)
+  const { id } = await ref.json()
+  assert.equal((await send('clips', 'PUT', upload({ textZh: '你好', lang: 'zh' }))).status, 200)
+  const json = JSON.stringify({ id })
+  for (const invalid of [
+    { cookie: headers.cookie }, { 'x-dsh-voice': '1' }, { ...headers, origin: 'null' },
+    { ...headers, origin: 'https://other.example' }, { ...headers, origin: origin.replace('127.0.0.1', 'localhost') },
+    { ...headers, origin: 'http://127.0.0.1:1' }, { ...headers, 'sec-fetch-site': 'cross-site' },
+    { ...headers, 'sec-fetch-site': 'same-site' },
+  ]) {
+    assert.equal((await send('references', 'DELETE', json, invalid)).status, 403)
+  }
+  assert.equal((await send('references', 'DELETE', json, { ...headers, 'content-type': 'application/json' })).status, 200)
 })
 
 test('generation uses audio only unless the user confirms a matching transcript', async t => {
