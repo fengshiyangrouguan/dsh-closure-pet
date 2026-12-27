@@ -1,85 +1,96 @@
-// 桌宠语音：按配置里的中文原文查找预先零样本生成的中/日语音文件。
-// 语音是否启用、使用中文还是日语，都由右键设置页里的 settings 决定。
-
 import { PREFIX } from './core/env.js'
+import { mergeManifest } from './shared/voice-manifest.js'
+
+async function fetchIndex(path) {
+  try {
+    const r = await fetch(PREFIX + path, { cache: 'no-store', signal: AbortSignal.timeout(2000) })
+    const data = r.ok && await r.json()
+    if (data && typeof data === 'object' && !Array.isArray(data)) return data
+  } catch { /* Offline or older host: use the other source. */ }
+  return null
+}
 
 export function createVoice(getSettings) {
-  var manifest = null
-  var manifestPromise = null
-  var current = null
+  let manifest, builtin, pendingBuiltin, current
+  let revision = 0, playback = 0
 
-  function loadManifest() {
-    if (manifestPromise) return manifestPromise
-    manifestPromise = fetch(PREFIX + '/assets/voice/manifest.json', { cache: 'no-store' })
-      .then(function (r) { return r.ok ? r.json() : null })
-      .then(function (json) { manifest = json && typeof json === 'object' ? json : {}; return manifest })
-      .catch(function () { manifest = {}; return manifest })
-    return manifestPromise
-  }
-
-  function play(text) {
-    var s = getSettings()
-    if (!s || !s.voice || !text) return Promise.resolve(0)
-    var lang = s.voiceLang === 'ja' ? 'ja' : 'zh'
-    var volume = Math.min(1, Math.max(0, Number(s.voiceVolume === undefined ? s.volume : s.voiceVolume) || 0))
-    if (volume <= 0.001) return Promise.resolve(0)
-
-    return new Promise(function (resolve) {
-      var done = false
-      function finish(ms) {
-        if (done) return
-        done = true
-        resolve(Math.max(0, Number(ms) || 0))
-      }
-      var go = function () {
-        if (!manifest) return finish(0)
-        var entry = manifest[text]
-        if (!entry) return finish(0)
-        var file = entry[lang]
-        if (!file) return finish(0)
-        try {
-          if (current) { current.pause(); current = null }
-          var audio = new Audio(PREFIX + '/assets/voice/' + file)
-          audio.volume = volume
-          current = audio
-          var readDuration = function () {
-            if (Number.isFinite(audio.duration) && audio.duration > 0) finish(audio.duration * 1000)
-          }
-          audio.addEventListener('loadedmetadata', readDuration)
-          audio.addEventListener('error', function () { finish(0) })
-          readDuration()
-          audio.play().catch(function () {})
-          setTimeout(function () { finish(0) }, 3000)
-        } catch (err) { finish(0) }
-      }
-      if (manifest) go()
-      else loadManifest().then(go)
-    })
+  async function load() {
+    const id = ++revision
+    if (!builtin && !pendingBuiltin) {
+      pendingBuiltin = fetchIndex('/assets/voice/manifest.json').then(data => {
+        pendingBuiltin = null
+        return builtin = data
+      })
+    }
+    const [base, custom] = await Promise.all([builtin || pendingBuiltin, fetchIndex('/voice/manifest.json')])
+    const merged = mergeManifest(base || {}, custom || {})
+    if (id === revision) manifest = merged
+    return merged
   }
 
   function stop() {
-    if (current) { try { current.pause() } catch (err) {} current = null }
+    playback++
+    if (current) current.cancel()
+  }
+
+  function attempt(url, volume) {
+    return new Promise(resolve => {
+      const audio = new Audio(url)
+      audio.volume = volume
+      let ready = false
+      const timer = setTimeout(fail, 3000)
+      function fail() {
+        clearTimeout(timer)
+        if (current?.audio === audio) {
+          current = null
+          audio.pause()
+        }
+        resolve(0)
+      }
+      function durationReady() {
+        if (ready && Number.isFinite(audio.duration) && audio.duration > 0) {
+          clearTimeout(timer)
+          resolve(audio.duration * 1000)
+        }
+      }
+      current = { audio, cancel: fail }
+      audio.addEventListener('loadedmetadata', durationReady)
+      audio.addEventListener('error', fail)
+      Promise.resolve(audio.play()).then(() => { ready = true; durationReady() }, fail)
+    }).catch(() => 0)
+  }
+
+  async function play(text) {
+    const s = getSettings()
+    if (!s?.voice || !text) return 0
+    const volume = Math.min(1, Math.max(0, Number(s.voiceVolume ?? s.volume ?? 0)))
+    if (!volume) return 0
+    stop()
+    const id = playback
+    const lang = s.voiceLang === 'ja' ? 'ja' : 'zh'
+    const snapshot = await load()
+    if (id !== playback) return 0
+    const file = snapshot[text]?.[lang]
+    if (!file) return 0
+    const fallback = builtin?.[text]?.[lang]
+    if (file !== fallback) {
+      const ms = await attempt(PREFIX + '/voice/audio/' + encodeURIComponent(file), volume)
+      if (ms || id !== playback) return ms
+    }
+    return fallback ? attempt(PREFIX + '/assets/voice/' + fallback, volume) : 0
   }
 
   function duration(text) {
-    var s = getSettings()
-    if (!s || !s.voice || !manifest || !text) return 0
-    var lang = s.voiceLang === 'ja' ? 'ja' : 'zh'
-    var entry = manifest[text]
-    if (!entry) return 0
-    var ms = Number(entry[lang + 'Ms'])
+    const s = getSettings()
+    if (!s?.voice || !text) return 0
+    const ms = Number(manifest?.[text]?.[s.voiceLang === 'ja' ? 'jaMs' : 'zhMs'])
     return Number.isFinite(ms) && ms > 0 ? ms : 0
   }
 
   function getState() {
-    var s = getSettings()
-    return {
-      enabled: !!(s && s.voice),
-      lang: s && s.voiceLang === 'ja' ? 'ja' : 'zh',
-      manifestReady: !!manifest,
-      entries: manifest ? Object.keys(manifest).length : 0,
-    }
+    const s = getSettings()
+    return { enabled: !!s?.voice, lang: s?.voiceLang === 'ja' ? 'ja' : 'zh',
+      manifestReady: !!manifest, entries: manifest ? Object.keys(manifest).length : 0 }
   }
-
-  return { play: play, duration: duration, stop: stop, getState: getState, load: loadManifest }
+  return { play, duration, stop, getState, load, refresh: load }
 }

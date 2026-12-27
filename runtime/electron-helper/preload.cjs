@@ -4,6 +4,7 @@ const { contextBridge, ipcRenderer } = require('electron')
 
 contextBridge.exposeInMainWorld('__petDesktop', {
   isDesktop: true,
+  selectVoiceDirectory() { return ipcRenderer.invoke('pet-voice-directory') },
   setIgnore(v) {
     try { ipcRenderer.send('pet-set-ignore', !!v) } catch (e) { /* ignore */ }
   },

@@ -196,6 +196,7 @@ export function createPanel(deps) {
     ui.toggle(voice, '角色语音', 'voice')
     ui.segment(voice, '语音语言', 'voiceLang', [['zh', '中文'], ['ja', '日语']])
     ui.range(voice, '语音音量', 'voiceVolume')
+    el(voice, 'div', 'cm-note', '生成与剪切：请前往 DSH 设置 → 可露希尔桌宠 → 语音工作台。')
     el(sound, 'div', 'cm-note', '番茄钟铃声和播报请在「到点提醒」中设置。')
     const footer = el(home, 'div', 'cm-actions cm-footer')
     button(footer, '重置位置', () => { deps.resetPosition(); reposition() })
