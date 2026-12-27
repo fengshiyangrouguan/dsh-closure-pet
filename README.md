@@ -24,6 +24,8 @@
 
 ## 快速开始
 
+> **升级到 DSH 0.3 后**，请检查当前 profile 的 `dsh.profile.bundles` 是否包含 `dsh-closure-pet`，然后完整退出并重启 DSH 进程。
+
 ### 1. 从仓库安装
 
 在 **Plugins → Add plugin** 中填入仓库地址：
