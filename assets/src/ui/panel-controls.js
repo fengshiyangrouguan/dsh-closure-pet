@@ -102,15 +102,16 @@ export function controls(read, write, syncs) {
 
   function range(parent, label, key, min = 0, max = 1, step = 0.05) {
     const wrap = row(parent, label)
-    wrap.firstChild.style.marginRight = 'auto'
+    const labelNode = wrap.firstChild || wrap.children[0]
+    if (labelNode) labelNode.style.marginRight = 'auto'
     const slider = el(wrap, 'input')
     const output = el(wrap, 'output')
     Object.assign(slider, { type: 'range', min, max, step })
     slider.setAttribute('aria-label', label)
-    slider.addEventListener('input', () => write(key, slider.valueAsNumber, false))
+    slider.addEventListener('input', () => write(key, Number(slider.value), false))
     syncs.push(() => {
       slider.value = read()[key]
-      output.textContent = Math.round(slider.valueAsNumber * (max > 10 ? 1 : 100)) + '%'
+      output.textContent = Math.round(Number(slider.value) * (max > 10 ? 1 : 100)) + '%'
     })
     return slider
   }

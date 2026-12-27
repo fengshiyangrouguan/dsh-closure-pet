@@ -26,13 +26,17 @@
 //   main.js              组合根：DOM、状态机、交互、面板、轮询、开屏
 
 import {
-  PREFIX, CANVAS_W, FRAME, DRAG_THRESHOLD_SQ, SIZE_MIN, SIZE_MAX, BUBBLE_SCALE_MIN, BUBBLE_SCALE_MAX, SNAP_STRENGTH_MIN, SNAP_STRENGTH_MAX,
+  PREFIX, CANVAS_W, FRAME, DRAG_THRESHOLD_SQ, SIZE_MIN, SIZE_MAX,
+  SNAP_STRENGTH_MIN, SNAP_STRENGTH_MAX,
   STARTUP_DELAY, log, warn,
 } from './core/env.js'
 import { settings, saveSettings } from './core/settings.js'
+import {
+  normalizePlateMetrics, normalizeBubbleFontSize, normalizeRechargePinPrompt, RECHARGE_PIN_PROMPT_MAX,
+  normalizeTurnEndMessage, normalizeApprovalPrompt, isPetVisibleOn,
+} from './shared/protocol.js'
 import { createPomodoroAlerts } from './core/pomodoro-alerts.js'
 import { createPomodoro } from './core/pomodoro.js'
-import { normalizePlateMetrics } from './shared/protocol.js'
 import { normalizeSchedule } from './shared/work-schedule.js'
 import { HIT_MASK_W, HIT_MASK_H, HIT_GROW, HIT_FORMS, buildHitMask, maskHit } from './render/hit-test.js'
 import { ANIMATION_NAMES, CLIPS } from './anim/library.js'
@@ -57,13 +61,14 @@ import { createVideoPlayer } from './render/video-player.js'
 import { createState } from './io/state.js'
 import { createVoice } from './voice.js'
 
-export function startPet(mountContainer, getPendingInteractions) {
+export function startPet(mountContainer, getPendingInteractions, surface) {
   if (window.__dshClosurePet) {
     // 热启用/重复挂载：先把上一实例收干净，避免旧实例挡住新实例。
     try { if (typeof window.__dshClosurePet.dispose === 'function') window.__dshClosurePet.dispose() } catch (err) {}
     try { delete window.__dshClosurePet } catch (err) { window.__dshClosurePet = undefined }
   }
   window.__dshClosurePet = { phase: 'boot' }
+  var petSurface = surface === 'desktop' ? 'desktop' : 'window'
 
   // ————————————————————— 设置 —————————————————————
   // settings / loadSettings / saveSettings 见 core/settings.js（加载时已合并 localStorage）
@@ -170,16 +175,30 @@ export function startPet(mountContainer, getPendingInteractions) {
   var runtime = createRuntime({
     player: player,
     log: log,
+    active: isPetVisibleOn(petSurface, settings),
     idleChatterMs: Number(settings.idleChatterMinutes || 0) * 60000,
     idleChatterChance: settings.idleChatterChance === undefined ? 1 : settings.idleChatterChance,
     ensureAudio: function () { if (audioEnsure) audioEnsure() },
     getDialogues: function () { return Object.assign({}, configDialogues, settings.dialogues || {}) },    getTypography: function () { return { tiers: settings.bubbleTiers !== false } },
-    showNotice: function (spec) {
+    getRechargePinConfig: function () {
+      return { chance: settings.rechargePinChance, prompt: settings.rechargePinPrompt }
+    },
+    getTurnEndMessage: function () { return settings.turnEndMessage },
+    showNotice: function (spec, eventName) {
+      // 每轮完成提示与余额提示一样固定展示，直到点击气泡或 × 收起。
+      // 权限审核优先显示；期间完成的轮次由气泡暂存，审核关闭后继续固定展示。
+      if (eventName === 'turn-complete') {
+        if (spec && spec.text && bubbleApi) bubbleApi.pinTurnComplete(spec.text)
+        return
+      }
       if (spec && spec.segments && spec.segments.length) showBubble(spec.segments)
       else if (spec && spec.text) showBubble(spec.text)
     },
     showDialog: function (text) {
       if (bubbleApi) bubbleApi.dialog(text)
+    },
+    showRechargePin: function (spec) {
+      return bubbleApi ? bubbleApi.pinRecharge(spec && spec.prompt) : false
     },
     playSound: function (name) { playSound(name) },
     playVoice: function (text) { return voice ? voice.play(text) : Promise.resolve(0) },
@@ -192,30 +211,38 @@ export function startPet(mountContainer, getPendingInteractions) {
     if (plateApi) plateApi.start()
   }
 
-  // 启用开关：关掉后隐藏宿主并停掉动画/挂牌，只保留低频状态轮询以便随时恢复。
+  // 总开关关闭时两处都隐藏。窗口内实例只服从窗口范围，桌面实例由显示控制器单独启动；
+  // 桌面实例必须保持可见，不能再用窗口实例的 displayScope 条件把自己隐藏。
+  var lifecycleOn = null
   function applyEnabled() {
-    var on = settings.enabled !== false
+    var on = isPetVisibleOn(petSurface, settings)
+    if (on === lifecycleOn) return
+    lifecycleOn = on
+    if (bubbleApi && bubbleApi.setEnabled) bubbleApi.setEnabled(on)
     if (on) {
       host.style.display = ''
       host.style.opacity = '1'
       window.__dshClosurePet.phase = 'running'
       applyOpacity()
+      runtime.setActive(true)
+      if (stateApi) stateApi.setActive(true)
       try { resumeAnimation() } catch (err) {}
       try { if (plateApi) plateApi.start() } catch (err) {}
       startClockTimer()
-      setPollInterval(1000)
       return
     }
+    // 先停事件源与异步通知，再清理画面；切回窗口时重新取状态基线，绝不重放隐藏期间积压的事件。
+    runtime.setActive(false)
+    if (stateApi) stateApi.setActive(false)
     alerts.clear()
     closePanel()
     hideBubble()
+    cancelStartup()
     stopClockTimer()
     window.__dshClosurePet.phase = 'disabled'
     try { stop() } catch (err) {}
     host.style.opacity = '0'
     host.style.display = 'none'
-    // 关掉后仍保留低频轮询，便于随时打开；不主动多发一次请求
-    setPollInterval(5000)
   }
 
   function stop() {
@@ -284,7 +311,8 @@ export function startPet(mountContainer, getPendingInteractions) {
       layout()
       repositionForAnchor()
       if (panelUi) panelUi.reposition()
-      if (bubbleApi?.isShown()) refreshBubble()
+      // 窗口尺寸变化会改变可用折行宽度/视口上限：立刻重排气泡（固定余额气泡没有轮询定时器，必须在此刷新）。
+      if (bubbleApi && bubbleApi.isShown()) refreshBubble()
     }, 200)
   }
   window.addEventListener('resize', onResize)
@@ -328,6 +356,12 @@ export function startPet(mountContainer, getPendingInteractions) {
   function refreshBubble() { if (bubbleApi) bubbleApi.refresh() }
   function followBubble() { if (bubbleApi) bubbleApi.follow() }
   function hideBubble() { if (bubbleApi) bubbleApi.hide() }
+  // 在面板/设置页拖动气泡外观时立即看到效果：没有气泡就弹一个常规气泡，已有则只重排。
+  function previewBubble() {
+    if (!bubbleApi || !settings.bubble) return
+    if (!bubbleApi.isShown()) bubbleApi.show()
+    else bubbleApi.refresh()
+  }
 
   // ————————————————————— 谷价贴画（−50% 扫描线）—————————————————————
   // 实现在 ui/sticker.js；实例在组合阶段创建。
@@ -405,6 +439,7 @@ export function startPet(mountContainer, getPendingInteractions) {
     voiceDuration: function (text) { return voice ? voice.duration(text) : 0 },
     offwork: function () { return settings.offwork || '' },
     container: petOverlayRoot,
+    active: isPetVisibleOn(petSurface, settings),
   })
   const alerts = createPomodoroAlerts({ settings, ensureAudio: audioEnsure, fire: runtime.fire, bubble: bubbleApi })
   function togglePomodoro() {
@@ -414,10 +449,13 @@ export function startPet(mountContainer, getPendingInteractions) {
   }
   panelUi = createPanel({
     pomodoro, alerts, togglePomodoro,
-    settings, saveSettings, resolveFlip, layout, repositionForAnchor, applyOpacity,
-    hideBubble, refreshBubble, audioEnsure, loadSounds, playSound, size, pet, resetPosition, applyPlate,
-    readPlateSample: () => plateApi.readSample(),
-    getPlateSample: () => plateApi.getSample(),
+    settings: settings, saveSettings: saveSettings, resolveFlip: resolveFlip,
+    layout: layout, repositionForAnchor: repositionForAnchor, applyOpacity: applyOpacity,
+    hideBubble: hideBubble, refreshBubble: refreshBubble, previewBubble: previewBubble,
+    audioEnsure: audioEnsure, loadSounds: loadSounds, playSound: playSound,
+    size: size, pet: pet, resetPosition: resetPosition, applyPlate: applyPlate,
+    readPlateSample: function () { return plateApi.readSample() },
+    getPlateSample: function () { return plateApi.getSample() },
   })
   stickerApi = createSticker({
     getState: function () { return stateApi ? stateApi.getState() : null }, pet: pet, size: size, settings: settings,
@@ -431,6 +469,7 @@ export function startPet(mountContainer, getPendingInteractions) {
   })
   stateApi = createState({
     runtime: runtime,
+    active: isPetVisibleOn(petSurface, settings),
     refreshBubble: refreshBubble, playSound: playSound,
     showApproval: bubbleApi.approval, getPendingInteractions: getPendingInteractions,
     scheduleStartup: scheduleStartup,
@@ -440,6 +479,9 @@ export function startPet(mountContainer, getPendingInteractions) {
     applyPlate: applyPlate,
     applyEnabled: applyEnabled,
     isBubbleShown: function () { return !!(bubbleApi && bubbleApi.isShown()) },
+    // 两处都跟随宿主的同一份配置；切换显示位置后不必重新调整。
+    watchHostConfig: true,
+    syncSettingsUi: function () { if (panelUi && panelUi.syncFromSettings) panelUi.syncFromSettings() },
   })
   dragApi = createDrag({
     hitTest: hitTest, pet: pet, host: host, clampPos: clampPos, applyPosition: applyPosition,
@@ -457,8 +499,6 @@ export function startPet(mountContainer, getPendingInteractions) {
       applyOpacity()
       runtime.setConditions({ low: false, work: 'idle' })
       start()
-      startPolling()
-      startClockTimer()
       applyEnabled()
       loadHostConfig()
       loadDialogueConfig()
@@ -467,7 +507,7 @@ export function startPet(mountContainer, getPendingInteractions) {
       log('启动完成', ANIMATION_NAMES.length, 'animations · size', settings.size, '· mirror', settings.mirror)
 
       window.__dshClosurePet = {
-        phase: settings.enabled === false ? 'disabled' : 'running',
+        phase: isPetVisibleOn(petSurface, settings) ? 'running' : 'disabled',
         animations: ANIMATION_NAMES,
         play: function (name, loop) {
           runtime.fire(name)
@@ -478,9 +518,12 @@ export function startPet(mountContainer, getPendingInteractions) {
         get settings() {
           return {
             enabled: settings.enabled !== false,
-            desktopWindow: settings.desktopWindow === true,
+            displayScope: settings.displayScope === 'desktop' ? 'desktop' : 'window',
             mirror: settings.mirror, size: settings.size, bubble: settings.bubble,
-            bubbleScale: settings.bubbleScale, bubbleTiers: settings.bubbleTiers,
+            bubbleFontSize: settings.bubbleFontSize, bubbleTiers: settings.bubbleTiers,
+            turnEndMessage: settings.turnEndMessage,
+            approvalPrompt: settings.approvalPrompt,
+            rechargePinChance: settings.rechargePinChance, rechargePinPrompt: settings.rechargePinPrompt,
             snapStrength: settings.snapStrength, opacity: settings.opacity,
             sound: settings.sound, volume: settings.volume, lowThreshold: settings.lowThreshold,
             idleChatterMinutes: settings.idleChatterMinutes, idleChatterChance: settings.idleChatterChance,
@@ -495,17 +538,23 @@ export function startPet(mountContainer, getPendingInteractions) {
         },
         setSettings: function (patch, persist) {
           if (patch) {
+            // 单桌宠总开关 + 唯一显示范围。旧 desktopWindow 不再镜像或参与显示控制。
             if (typeof patch.enabled === 'boolean') settings.enabled = patch.enabled
-            // desktopWindow 仅同步本地状态；副窗进程由 /desktop/start|stop 独立管理，不与 enabled 联动。
-            if (typeof patch.desktopWindow === 'boolean') settings.desktopWindow = patch.desktopWindow
+            if (patch.displayScope === 'window' || patch.displayScope === 'desktop') settings.displayScope = patch.displayScope
             if (patch.mirror) settings.mirror = patch.mirror
             if (patch.size) settings.size = Number(patch.size)
             if (typeof patch.bubble === 'boolean') settings.bubble = patch.bubble
-            if (patch.bubbleScale !== undefined) {
-              var bs = Number(patch.bubbleScale)
-              settings.bubbleScale = isFinite(bs) ? Math.min(BUBBLE_SCALE_MAX, Math.max(BUBBLE_SCALE_MIN, bs)) : 100
-            }
+            if (patch.bubbleFontSize !== undefined) settings.bubbleFontSize = normalizeBubbleFontSize(patch.bubbleFontSize, settings.bubbleFontSize)
             if (typeof patch.bubbleTiers === 'boolean') settings.bubbleTiers = patch.bubbleTiers
+            if (typeof patch.turnEndMessage === 'string') settings.turnEndMessage = normalizeTurnEndMessage(patch.turnEndMessage)
+            if (typeof patch.approvalPrompt === 'string') settings.approvalPrompt = normalizeApprovalPrompt(patch.approvalPrompt)
+            if (patch.rechargePinChance !== undefined) {
+              var pinChance = Number(patch.rechargePinChance)
+              if (isFinite(pinChance)) settings.rechargePinChance = Math.min(1, Math.max(0, pinChance))
+            }
+            if (typeof patch.rechargePinPrompt === 'string') {
+              settings.rechargePinPrompt = normalizeRechargePinPrompt(patch.rechargePinPrompt).slice(0, RECHARGE_PIN_PROMPT_MAX)
+            }
             if (patch.snapStrength !== undefined) {
               var ss = Number(patch.snapStrength)
               settings.snapStrength = isFinite(ss) ? Math.min(SNAP_STRENGTH_MAX, Math.max(SNAP_STRENGTH_MIN, ss)) : SNAP_STRENGTH_MAX
@@ -533,7 +582,8 @@ export function startPet(mountContainer, getPendingInteractions) {
             }
             if (patch.dialogues && typeof patch.dialogues === 'object') settings.dialogues = patch.dialogues
           }
-          saveSettings(persist !== false); layout(); repositionForAnchor(); resolveFlip(); applyOpacity(); applyEnabled()
+          // 设置页传 persist=false：由它直接、按顺序 PUT 增量字段；这里不排整包延迟推送。
+          saveSettings(persist !== false, persist === false); layout(); repositionForAnchor(); resolveFlip(); applyOpacity(); applyEnabled()
           if (bubbleApi && bubbleApi.isShown()) refreshBubble()
           if (!settings.bubble) hideBubble()
           applyPlate()
@@ -542,8 +592,15 @@ export function startPet(mountContainer, getPendingInteractions) {
         hitTest: hitTest,
         applyState: applyState, // 调试用：手动灌一份 /state 数据
         showBubble: showBubble,
+        previewBubble: previewBubble,
         showValleySticker: showValleySticker,
         hideBubble: hideBubble,
+        pinRecharge: function (prompt) { return bubbleApi ? bubbleApi.pinRecharge(prompt) : false },
+        pinTurnComplete: function (text) { return bubbleApi ? bubbleApi.pinTurnComplete(text) : false },
+        // 设置页的「预览充值余额气泡」入口：不必等待随机命中即可查看自定义提示语与当前余额。
+        previewRechargePin: function () {
+          return bubbleApi ? bubbleApi.pinRecharge(settings.rechargePinPrompt === undefined ? undefined : settings.rechargePinPrompt) : false
+        },
         get layers() { return runtime.layers },
         get sounds() { return audio.getState() },
         get voice() { return voice.getState() },

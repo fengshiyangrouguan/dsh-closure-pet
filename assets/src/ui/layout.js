@@ -14,7 +14,12 @@ export function createLayout(deps) {
   var plateClearance = deps.plateClearance
 
   function size() {
-    return { w: host.offsetWidth || 0, h: host.offsetHeight || 0 }
+    // display:none 时浏览器不提供布局尺寸；按已写入的内联宽高计算，
+    // 避免切换显示范围、窗口尚未恢复显示时按 0 尺寸把桌宠重新定位到视口外。
+    return {
+      w: host.offsetWidth || parseFloat(host.style.width) || 0,
+      h: host.offsetHeight || parseFloat(host.style.height) || 0,
+    }
   }
 
   function verticalBounds(height) {

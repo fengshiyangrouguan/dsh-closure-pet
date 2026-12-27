@@ -125,7 +125,7 @@ export function createMachine(opts) {
     enterBaseAfterEvent(fx)
   }
 
-  function startEvent(name, fx) {
+  function startEvent(name, fx, payload) {
     const def = EVENTS[name]
     if (!def) return false
     const id = nextId()
@@ -139,8 +139,9 @@ export function createMachine(opts) {
       priority: def.priority || 0,
       persistent: !!def.persistent,
       textOnly: !!def.textOnly,
+      payload: payload === undefined ? null : payload,
     }
-    if (def.notice) fx.push({ type: 'notice', id, event: name, notice: def.notice })
+    if (def.notice) fx.push({ type: 'notice', id, event: name, notice: def.notice, payload: payload === undefined ? null : payload })
     if (def.textOnly) {
       // 理论上由 fire() 处理；这里只发通知，不占用画面。
       s.active = null
@@ -165,13 +166,13 @@ export function createMachine(opts) {
     const def = EVENTS[next.name]
     if (def && def.textOnly) {
       const id = nextId()
-      if (def.notice) fx.push({ type: 'notice', id, event: next.name, notice: def.notice })
+      if (def.notice) fx.push({ type: 'notice', id, event: next.name, notice: def.notice, payload: next.payload === undefined ? null : next.payload })
       return startNextQueued(fx)
     }
-    return startEvent(next.name, fx)
+    return startEvent(next.name, fx, next.payload)
   }
 
-  function fire(name, fx) {
+  function fire(name, fx, payload) {
     const def = EVENTS[name]
     if (!def) return false
     const priority = def.priority || 0
@@ -180,44 +181,44 @@ export function createMachine(opts) {
     if (def.textOnly) {
       if (s.active && s.active.kind === 'overlay') {
         if (def.queue) {
-          s.queue.push({ name, priority, at: ++s.seq })
+          s.queue.push({ name, priority, at: ++s.seq, payload })
           return false
         }
         if (priority > (s.active.priority || 0)) {
           // 更高优先级也等一下当前事件结束；textOnly 不插动画。
-          s.queue.push({ name, priority, at: ++s.seq })
+          s.queue.push({ name, priority, at: ++s.seq, payload })
           return false
         }
         return false
       }
       const id = nextId()
-      if (def.notice) fx.push({ type: 'notice', id, event: name, notice: def.notice })
+      if (def.notice) fx.push({ type: 'notice', id, event: name, notice: def.notice, payload: payload === undefined ? null : payload })
       return true
     }
 
     if (!s.active || s.active.kind === 'base') {
       s.active = null
-      return startEvent(name, fx)
+      return startEvent(name, fx, payload)
     }
 
     // base transition 可以被正常事件打断；0 优先级的闲时事件不打断转场。
     if (s.active.kind === 'transition') {
       if (priority <= 0) return false
       s.active = null
-      return startEvent(name, fx)
+      return startEvent(name, fx, payload)
     }
 
     // 当前是 overlay
     if (def.queue) {
-      s.queue.push({ name, priority, at: ++s.seq })
+      s.queue.push({ name, priority, at: ++s.seq, payload })
       return false
     }
     if (priority > (s.active.priority || 0)) {
       s.active = null
-      return startEvent(name, fx)
+      return startEvent(name, fx, payload)
     }
     if (priority === (s.active.priority || 0)) {
-      s.queue.push({ name, priority, at: ++s.seq })
+      s.queue.push({ name, priority, at: ++s.seq, payload })
       return false
     }
     return false
@@ -265,7 +266,7 @@ export function createMachine(opts) {
       return fx
     }
     if (event.type === 'FIRE') {
-      fire(event.name, fx)
+      fire(event.name, fx, event.payload)
       return fx
     }
     if (event.type === 'CLICK') {
